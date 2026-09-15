@@ -1,0 +1,25 @@
+Place your source code, collected data, photos, and videos for each solved problem in the appropriate folder. 
+Ensure each source code file has the proper comment header (copy over from header.txt and fill in). 
+
+Use the following naming conventions: 
+	lab<number>_problem<number>.<language extension>
+	lab<number>_brick<number>_report.pdf
+	lab<number>_problem<number>_data<x>.<extension>
+	lab<number>_problem<number>_<media type><x>.<extension>
+	examples:
+		lab1_problem2.py
+		lab1_problem2.cpp
+		lab2_brick1_report.pdf
+		lab3_brick2_data0.txt
+		lab3_brick2_data1.csv
+		lab3_brick3_img0.jpg
+		lab3_brick3_vid0.mp4
+
+For submission, put your pdf report into the lab<number> folder and bundle the entire directory into a single tarfile using:
+
+  	tar -czvf brick<number>_submission.tar.gz <path>/brick<number>_submission
+
+Submit via eClass by the due date. 
+Only one member in each group needs to submit.
+Your submitted code must be what you demoed in the lab. 
+

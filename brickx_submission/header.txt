@@ -1,0 +1,26 @@
+"""
+Group Members: 
+
+Date:
+ 
+Brick Number:
+
+Lab Number: 
+
+Problem Number: 
+ 
+Brief Program/Problem Description: 
+
+	...
+
+Brief Solution Summary:
+
+	Algorithmic idea, underlying theory, etc...
+
+Used Resources/Collaborators:
+	...
+
+I/we hereby certify that I/we have produced the following solution 
+using only the resources listed above in accordance with the 
+CMPUT 312 collaboration policy.
+"""
