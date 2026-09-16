@@ -24,6 +24,8 @@ def aggression():
     left = left_sensor.ambient_light_intensity
     right = right_sensor.ambient_light_intensity
     e = left - right
+    print(f"L: {left}, R: {right}, e: {e}")
+    print(f"Motor L: {left_velocity}, Motor R: {right_velocity}")
     # if e > 0 then source on left else on right
     left_velocity = base_speed
     right_velocity = base_speed
