@@ -9,8 +9,8 @@ from ev3dev2.led import Leds
 import csv
 import time
 import math
-#commands = [[80,60,2],[60,60,1],[-50,80,1]]
-commands = [[50,50,2], [25, -25, 0.84489*2], [50, 50, 2]]
+commands = [[80,60,2],[60,60,1],[-50,80,1]]
+#commands = [[50,50,2], [25, -25, 0.84489*2], [50, 50, 2]]
 tank_drive = MoveTank(OUTPUT_A, OUTPUT_B)
 
 wheel_radius = 0.056/2
@@ -35,8 +35,8 @@ def main():
         new_right = right_motor.position
         new_left = left_motor.position
         
-        right_traveled = math.radians(new_right - prev_right) * wheel_radius*2
-        left_traveled = math.radians(new_left - prev_left) * wheel_radius *2
+        right_traveled = math.radians(new_right - prev_right) * wheel_radius
+        left_traveled = math.radians(new_left - prev_left) * wheel_radius
         delta_theta += (right_traveled - left_traveled) / wheel_seperation
         distance = (right_traveled + left_traveled) / 2
         x_position += distance * math.cos(delta_theta)
