@@ -1,18 +1,20 @@
+#!/usr/bin/env python3
+
 from ev3dev2.motor import LargeMotor, OUTPUT_A, OUTPUT_B
 import time
 import math
 import csv
 
-WHEEL_RADIUS = 0.056  # meters
+WHEEL_RADIUS = 0.056/2  # meters
 WHEEL_BASE = 0.136  # meters
 
 # Lamnicite
 A = 0.5  # meters
 B = 0.3  # meters
 
-Speed = 0.1  # m/s
+Speed = 0.5  # m/s
 
-loops = 1
+loops = 2
 
 dt = 0.05
 
