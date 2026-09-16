@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 
 from time import sleep
 
@@ -8,45 +9,58 @@ from ev3dev2.led import Leds
 import csv
 import time
 import math
-commands = [[80,60,2],[60,60,1],[-50,80,1]]
+#commands = [[80,60,2],[60,60,1],[-50,80,1]]
+commands = [[50,50,2], [25, -25, 0.84489*2], [50, 50, 2]]
 tank_drive = MoveTank(OUTPUT_A, OUTPUT_B)
 
-wheel_radius = 15.5
-wheel_seperation = 10
+wheel_radius = 0.056/2
+wheel_seperation = 0.138
 left_motor =  tank_drive.left_motor
 right_motor = tank_drive.right_motor
-prev_right = right_motor.position
-prev_left = left_motor.position
 
 
-def commands(matrix):
 
-    for command in matrix:
+def main():
+    
+    prev_right = right_motor.position
+    prev_left = left_motor.position
+    x_position = 0
+    y_position = 0
+
+    delta_theta = 0
+
+    for command in commands:
         tank_drive.on_for_seconds(command[0], command[1], command[2])
 
-    new_right = right_motor.position
-    new_left = left_motor.position
-    
-    right_traveled = math.radians(new_right- prev_right) * wheel_radius
-    left_traveled = math.radians(new_left-prev_left) * wheel_radius
-    delta_theta = (right_traveled - left_traveled) / wheel_seperation
-    distance = (right_traveled + left_traveled) / 2
-    x_position = distance * math.cos(delta_theta)
-    y_position = distance * math.sin(delta_theta)
-
+        new_right = right_motor.position
+        new_left = left_motor.position
+        
+        right_traveled = math.radians(new_right - prev_right) * wheel_radius*2
+        left_traveled = math.radians(new_left - prev_left) * wheel_radius *2
+        delta_theta += (right_traveled - left_traveled) / wheel_seperation
+        distance = (right_traveled + left_traveled) / 2
+        x_position += distance * math.cos(delta_theta)
+        y_position += distance * math.sin(delta_theta)
+        prev_right = new_right
+        prev_left = new_left
 
     with open("motor_data.csv", "w", newline="") as file:
         writer = csv.writer(file)
 
-    # Header
-    writer.writerow([
-       "x_position",
-       "y_position",
-       "theta"
-    ])
+        # Header - INDENTED
+        writer.writerow([
+           "x_position",
+           "y_position",
+           "theta"
+        ])
 
-    writer.writerow([
-                    x_position,y_position, delta_theta
-                ])
-    
-    file.flush()
+        # Data - INDENTED
+        writer.writerow([
+            x_position, 
+            y_position, 
+            delta_theta
+        ])
+
+
+if __name__ == "__main__":
+    main()

@@ -6,15 +6,15 @@ import math
 import csv
 
 WHEEL_RADIUS = 0.056/2  # meters
-WHEEL_BASE = 0.136  # meters
+WHEEL_BASE = 0.138  # meters
 
 # Lamnicite
 A = 0.5  # meters
-B = 0.3  # meters
+B = 0.5  # meters
 
-Speed = 0.5  # m/s
+Speed = 0.2  # m/s
 
-loops = 2
+loops = 1
 
 dt = 0.05
 

@@ -31,5 +31,6 @@ def draw_rectangle():
         )
 if __name__ == "__main__":
     #draw_circle() # Works!
-    draw_rectangle()
+    draw_rectangle() # works!
+
     
