@@ -18,13 +18,14 @@ left_sensor = ColorSensor(INPUT_1)
 right_sensor = ColorSensor(INPUT_2)
 tank = MoveTank(OUTPUT_A, OUTPUT_B)
 thershold = 40
-def aggression():
+MAX_SPEED = 60
+def curiosity():
     FLAG = False
     while True:
         left = left_sensor.ambient_light_intensity
         right = right_sensor.ambient_light_intensity
-        left_velocity = left
-        right_velocity = right
+        left_velocity = max(0, MAX_SPEED - left)
+        right_velocity = max(0, MAX_SPEED - right)
         if max(right,left) > thershold:
             tank.on_for_seconds(
                 left_speed=left_velocity,
@@ -34,8 +35,8 @@ def aggression():
             tank.on(left_speed = 15, right_speed = 15)
             break
         tank.on(
-            left_speed=right_velocity,
-            right_speed=left_velocity
+            left_speed=left_velocity,
+            right_speed=right_velocity
         )
         
     
@@ -44,7 +45,7 @@ def aggression():
     
 
 def main():
-    aggression()
+    curiosity()
 
 if __name__ == "__main__":
     main()
