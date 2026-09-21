@@ -18,21 +18,34 @@ left_sensor = ColorSensor(INPUT_1)
 right_sensor = ColorSensor(INPUT_2)
 tank = MoveTank(OUTPUT_A, OUTPUT_B)
 thershold = 40
+# def aggression():
+#     while True:
+#         left = left_sensor.ambient_light_intensity
+#         right = right_sensor.ambient_light_intensity
+#         left_velocity = left
+#         right_velocity = right
+#         if max(right,left) > thershold:
+#             break
+
+#         tank.on(
+#             left_speed=right_velocity,
+#             right_speed=left_velocity
+#         )
+#     tank.off()
+    
 def aggression():
     while True:
         left = left_sensor.ambient_light_intensity
         right = right_sensor.ambient_light_intensity
-        left_velocity = left
-        right_velocity = right
-        if max(right,left) > thershold:
-            break
-
+        # we want to move towards from the light source and
+        # hence we need the sensor closer to light to have 
+        # slower speed than the one away from the source
+        left_velocity = right
+        right_velocity = left
         tank.on(
-            left_speed=right_velocity,
-            right_speed=left_velocity
+            left_speed=left_velocity,
+            right_speed=right_velocity
         )
-    tank.off()
-    
         
     
 
