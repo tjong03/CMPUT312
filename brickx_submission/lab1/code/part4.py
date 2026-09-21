@@ -39,17 +39,21 @@ def main():
         
         right_traveled = math.radians(new_right - prev_right) * wheel_radius
         left_traveled = math.radians(new_left - prev_left) * wheel_radius
-        delta_theta += (right_traveled - left_traveled) / wheel_seperation
+        
+        delta_theta_change = (right_traveled - left_traveled) / wheel_seperation
+        mid_theta = delta_theta + delta_theta_change / 2
+
         distance = (right_traveled + left_traveled) / 2
-        x_position += distance * math.cos(delta_theta)
-        y_position += distance * math.sin(delta_theta)
+
+        x_position += distance * math.cos(mid_theta)
+        y_position += distance * math.sin(mid_theta)
         prev_right = new_right
         prev_left = new_left
-
+        delta_theta += delta_theta_change
     with open("motor_data.csv", "w", newline="") as file:
         writer = csv.writer(file)
 
-        # Header - INDENTED
+        
         writer.writerow([
            "x_position",
            "y_position",
@@ -57,7 +61,7 @@ def main():
            "gryo_theta"
         ])
 
-        # Data - INDENTED
+     
         writer.writerow([
             x_position, 
             y_position, 

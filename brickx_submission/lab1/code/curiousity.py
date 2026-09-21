@@ -27,9 +27,10 @@ def curiosity():
         left_velocity = max(0, MAX_SPEED - left)
         right_velocity = max(0, MAX_SPEED - right)
         if max(right,left) > thershold:
+            tank.off()
             tank.on_for_seconds(
-                left_speed=left_velocity,
-                right_speed=right_velocity,
+                left_speed=30,
+                right_speed=0,
                 seconds = 1
             )
             tank.on(left_speed = 15, right_speed = 15)

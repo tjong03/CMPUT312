@@ -36,7 +36,7 @@ def love():
     
 
 def main():
-    aggression()
+    love()
 
 if __name__ == "__main__":
     main()

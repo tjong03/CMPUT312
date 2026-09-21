@@ -17,7 +17,7 @@ tank_drive = MoveTank(OUTPUT_A, OUTPUT_B)
 def straight_line(distance, speed=50):
     rotations = distance / (math.pi * WHEEL_DIAM)
     
-    print(f"Driving straight: {distance}m ({rotations:.2f} rotations)")
+    #print(f"Driving straight: {distance}m ({rotations:.2f} rotations)")
     tank_drive.on_for_rotations(speed, speed, rotations)
 
 def circle(radius, speed=50):
@@ -43,7 +43,7 @@ def circle(radius, speed=50):
         inner_speed = (inner_speed / max_speed) * 100
         outer_speed = (outer_speed / max_speed) * 100
     
-    print(f"Drawing circle: radius={radius}m, speeds L={inner_speed:.1f}% R={outer_speed:.1f}%")
+    #print(f"Drawing circle: radius={radius}m, speeds L={inner_speed:.1f}% R={outer_speed:.1f}%")
     
     
     tank_drive.on_for_rotations(
@@ -60,7 +60,7 @@ def turn(angle_degrees, speed=30, clockwise=True):
     
     rotations = wheel_distance / (math.pi * WHEEL_DIAM)
     
-    print(f"Turning: {angle_degrees}° ({rotations:.2f} rotations)")
+    #print(f"Turning: {angle_degrees}° ({rotations:.2f} rotations)")
     
     if clockwise:
         tank_drive.on_for_rotations(
