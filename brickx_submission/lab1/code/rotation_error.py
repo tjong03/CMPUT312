@@ -76,12 +76,12 @@ def run_rotation_test(commanded_turn_deg, motor_speed=30, dt=0.02):
             
             # Write line entry to CSV
             writer.writerow([
-                f"{elapsed_time:.3f}",
+                "{:.3f}".format(elapsed_time),
                 commanded_turn_deg,
-                f"{encoder_theta_deg:.3f}",
-                f"{gyro_theta_deg:.3f}",
-                f"{encoder_error:.3f}",
-                f"{gyro_error:.3f}"
+                "{:.3f}".format(encoder_theta_deg),
+                "{:.3f}".format(gyro_theta_deg),
+                "{:.3f}".format(encoder_error),
+                "{:.3f}".format(gyro_error)
             ])
             
             # Loop rate control
@@ -94,14 +94,17 @@ def run_rotation_test(commanded_turn_deg, motor_speed=30, dt=0.02):
         # Log final resting values after motors come to a full stop
         time.sleep(0.5)
         final_elapsed = time.time() - start_time
+        final_encoder_deg = math.degrees(encoder_theta_rad)
+        final_gyro_deg = float(gyro.angle)
+        
         writer.writerow([
-            f"{final_elapsed:.3f}",
+            "{:.3f}".format(final_elapsed),
             commanded_turn_deg,
-            f"{math.degrees(encoder_theta_rad):.3f}",
-            f"{gyro.angle:.3f}",
-            f"{math.degrees(encoder_theta_rad) - commanded_turn_deg:.3f}",
-            f"{gyro.angle - commanded_turn_deg:.3f}"
+            "{:.3f}".format(final_encoder_deg),
+            "{:.3f}".format(final_gyro_deg),
+            "{:.3f}".format(final_encoder_deg - commanded_turn_deg),
+            "{:.3f}".format(final_gyro_deg - commanded_turn_deg)
         ])
-if __name__ == "__main__":
 
+if __name__ == "__main__":
     run_rotation_test(commanded_turn_deg=90, motor_speed=15)
