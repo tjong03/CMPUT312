@@ -1,74 +1,86 @@
 #!/usr/bin/env python3
 
-from time import sleep
-
-from ev3dev2.motor import LargeMotor, OUTPUT_A, OUTPUT_B, SpeedPercent, MoveTank
-from ev3dev2.sensor import INPUT_3
-from ev3dev2.sensor.lego import TouchSensor
-from ev3dev2.led import Leds
 import csv
-import time
 import math
+import time
+from ev3dev2.motor import MoveTank, OUTPUT_A, OUTPUT_B
+from ev3dev2.sensor import INPUT_3
 from ev3dev2.sensor.lego import GyroSensor
 
-commands = [[80,60,2],[60,60,1],[-50,80,1]]
-#commands = [[50,50,2], [25, -25, 0.84489*2], [50, 50, 2]]
+commands = [[80, 60, 2], [60, 60, 1], [-50, 80, 1]]
 tank_drive = MoveTank(OUTPUT_A, OUTPUT_B)
 
-wheel_radius = 0.056/2
+wheel_radius = 0.056 / 2
 wheel_seperation = 0.138
-left_motor =  tank_drive.left_motor
+left_motor = tank_drive.left_motor
 right_motor = tank_drive.right_motor
 
 gyro = GyroSensor(INPUT_3)
 
 def main():
+    x_position = 0.0
+    y_position = 0.0
+    theta = 0.0
+
+    gyro.reset()
     
     prev_right = right_motor.position
     prev_left = left_motor.position
-    x_position = 0
-    y_position = 0
-    gyro.reset()
-    delta_theta = 0
+
+    dt = 0.02  # 50 Hz sampling rate for accurate integration
 
     for command in commands:
-        tank_drive.on_for_seconds(command[0], command[1], command[2])
+        left_speed = command[0]
+        right_speed = command[1]
+        duration = command[2]
 
-        new_right = right_motor.position
-        new_left = left_motor.position
+        # Start motors non-blocking
+        tank_drive.on(left_speed, right_speed)
         
-        right_traveled = math.radians(new_right - prev_right) * wheel_radius
-        left_traveled = math.radians(new_left - prev_left) * wheel_radius
-        
-        delta_theta_change = (right_traveled - left_traveled) / wheel_seperation
-        mid_theta = delta_theta + delta_theta_change / 2
+        start_time = time.time()
+        while time.time() - start_time < duration:
+            loop_start = time.time()
 
-        distance = (right_traveled + left_traveled) / 2
+            new_right = right_motor.position
+            new_left = left_motor.position
 
-        x_position += distance * math.cos(mid_theta)
-        y_position += distance * math.sin(mid_theta)
-        prev_right = new_right
-        prev_left = new_left
-        delta_theta += delta_theta_change
+            # Distance traveled by each wheel in meters
+            right_traveled = math.radians(new_right - prev_right) * wheel_radius
+            left_traveled = math.radians(new_left - prev_left) * wheel_radius
+
+            # Update previous encoder positions immediately
+            prev_right = new_right
+            prev_left = new_left
+
+            # Kinematic updates
+            delta_theta = (right_traveled - left_traveled) / wheel_seperation
+            distance = (right_traveled + left_traveled) / 2.0
+
+            # Exact Arc Kinematics Equation
+            if abs(delta_theta) > 1e-6:
+                arc_factor = math.sin(delta_theta) / delta_theta
+            else:
+                arc_factor = 1.0
+
+            mid_theta = theta + (delta_theta / 2.0)
+            x_position += distance * arc_factor * math.cos(mid_theta)
+            y_position += distance * arc_factor * math.sin(mid_theta)
+            theta += delta_theta
+
+            # Wrap theta to (-pi, pi]
+            theta = math.atan2(math.sin(theta), math.cos(theta))
+
+            # Maintain constant loop period dt
+            elapsed = time.time() - loop_start
+            if elapsed < dt:
+                time.sleep(dt - elapsed)
+
+    tank_drive.stop()
+
     with open("motor_data.csv", "w", newline="") as file:
         writer = csv.writer(file)
-
-        
-        writer.writerow([
-           "x_position",
-           "y_position",
-           "theta",
-           "gryo_theta"
-        ])
-
-     
-        writer.writerow([
-            x_position, 
-            y_position, 
-            delta_theta,
-            gyro.angle
-        ])
-
+        writer.writerow(["x_position", "y_position", "theta", "gyro_theta"])
+        writer.writerow([x_position, y_position, theta, gyro.angle])
 
 if __name__ == "__main__":
     main()

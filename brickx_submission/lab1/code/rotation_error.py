@@ -25,8 +25,8 @@ def run_rotation_test(commanded_turn_deg, motor_speed=30, dt=0.02):
     prev_right = right_motor.position
     
     encoder_theta_rad = 0.0
-    
-    filename = f"rotation_error_{commanded_turn_deg}deg_speed{motor_speed}.csv"
+
+    filename = "rotationerror{}deg_speed{}.csv".format(commanded_turn_deg, motor_speed)
     with open(filename, "w", newline="") as file:
         writer = csv.writer(file)
         # Header setup

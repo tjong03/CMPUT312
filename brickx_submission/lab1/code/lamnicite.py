@@ -10,7 +10,7 @@ WHEEL_BASE = 0.138  # m
  
 
 a = 0.5  # m
-SPEED = 0.15  # m/s 
+SPEED = 0.25  # m/s 
 dt = 0.05  # s
  
 tank_drive = MoveTank(OUTPUT_A, OUTPUT_B)
