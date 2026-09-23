@@ -94,15 +94,6 @@ def motor_speed_conversion(linear_velocity, wheel_radius):
  
 def drive_lemniscate(a=0.5, speed=0.15, loops=1):
 
-    #print("=" * 60)
-    #print("LEMNISCATE TRAJECTORY TRACKING")
-    #print("=" * 60)
-    #print(f"Parameter a = {a} m")
-    #print(f"Desired speed = {speed} m/s")
-    #print(f"Loops = {loops} (total parameter range: {loops * 2 * math.pi:.2f} rad)")
-    #print(f"Wheel radius = {WHEEL_RADIUS*100:.1f} cm")
-    #print(f"Track width = {WHEEL_BASE*100:.1f} cm")
-    #print("=" * 60)
     
     t = 0.0
     t_max = loops * 2 * math.pi
@@ -134,18 +125,10 @@ def drive_lemniscate(a=0.5, speed=0.15, loops=1):
             tank_drive.left_motor.run_forever(speed_sp=int(motor_left))
             tank_drive.right_motor.run_forever(speed_sp=int(motor_right))
             
-            # if iteration % 10 == 0:
-            #     print(f"t={t:.3f} rad | pos=({x:.4f}, {y:.4f}) | κ={kappa:.4f} | "
-            #           f"v_L={v_left:.3f} v_R={v_right:.3f} m/s")
-            
             t += dt_step * dt
             iteration += 1
             time.sleep(dt)
 
-    
-    # except Exception as e:
-    #     print(f"Error: {e}")
-    
     finally:
         tank_drive.stop()
         elapsed = time.time() - start_time

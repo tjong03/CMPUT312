@@ -10,9 +10,9 @@ from ev3dev2.sensor.lego import GyroSensor
 commands = [[80, 60, 2], [60, 60, 1], [-50, 80, 2]]  # Fixed: row3 duration is 2s
 tank_drive = MoveTank(OUTPUT_A, OUTPUT_B)
 
-# Robot parameters
-wheel_radius = 0.056 / 2  # meters (28 mm radius = 56 mm diameter)
-wheel_separation = 0.138  # meters (distance between wheel centers)
+# Robot params
+wheel_radius = 0.056 / 2  # m (28 mm radius = 56 mm diameter)
+wheel_separation = 0.138  # m (distance between wheel centers)
 left_motor = tank_drive.left_motor
 right_motor = tank_drive.right_motor
 
@@ -26,15 +26,14 @@ def main():
 
     # Reset sensors
     gyro.reset()
-    left_motor.reset()  # Reset encoders to zero
+    left_motor.reset()  
     right_motor.reset()
 
-    # Initial encoder positions (now at zero)
     prev_right = 0
     prev_left = 0
 
     dt = 0.02  # 50 Hz sampling rate
-    trajectory_data = []  # Store trajectory for analysis
+    trajectory_data = []
 
     for command_idx, command in enumerate(commands):
         left_speed = command[0]
@@ -74,15 +73,13 @@ def main():
                 arc_factor = 1.0
                 mid_theta = theta
 
-            # Update position in world frame
             x_position += distance * arc_factor * math.cos(mid_theta)
             y_position += distance * arc_factor * math.sin(mid_theta)
             
-            # Update orientation
             theta += delta_theta
             theta = math.atan2(math.sin(theta), math.cos(theta))  # Wrap to (-π, π]
 
-            # Record trajectory point
+            # Record
             trajectory_data.append({
                 'time': time.time() - start_time,
                 'command_row': command_idx,
@@ -96,20 +93,17 @@ def main():
                 'right_speed_cmd': right_speed
             })
 
-            # Maintain constant loop period
             elapsed = time.time() - loop_start
             if elapsed < dt:
                 time.sleep(dt - elapsed)
 
     tank_drive.stop()
 
-    # Write full trajectory to CSV for plotting
     with open("trajectory_data.csv", "w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=trajectory_data[0].keys())
         writer.writeheader()
         writer.writerows(trajectory_data)
 
-    # Write final pose summary
     with open("final_pose.csv", "w", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(["Metric", "Value"])
