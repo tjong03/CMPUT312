@@ -9,7 +9,7 @@ WHEEL_RADIUS = 0.056 / 2  # m
 WHEEL_BASE = 0.138  # m
  
 
-a = 0.5  # m
+a = 0.1 # m
 SPEED = 0.25  # m/s 
 dt = 0.05  # s
  
@@ -128,23 +128,23 @@ def drive_lemniscate(a=0.5, speed=0.15, loops=1):
             motor_left = motor_speed_conversion(v_left, WHEEL_RADIUS)
             motor_right = motor_speed_conversion(v_right, WHEEL_RADIUS)
             
-            motor_left = max(-100, min(100, motor_left))
-            motor_right = max(-100, min(100, motor_right))
+            motor_left = max(-500, min(1000, motor_left))
+            motor_right = max(-500, min(1000, motor_right))
             
             tank_drive.left_motor.run_forever(speed_sp=int(motor_left))
             tank_drive.right_motor.run_forever(speed_sp=int(motor_right))
             
-            if iteration % 10 == 0:
-                print(f"t={t:.3f} rad | pos=({x:.4f}, {y:.4f}) | κ={kappa:.4f} | "
-                      f"v_L={v_left:.3f} v_R={v_right:.3f} m/s")
+            # if iteration % 10 == 0:
+            #     print(f"t={t:.3f} rad | pos=({x:.4f}, {y:.4f}) | κ={kappa:.4f} | "
+            #           f"v_L={v_left:.3f} v_R={v_right:.3f} m/s")
             
             t += dt_step * dt
             iteration += 1
             time.sleep(dt)
 
     
-    except Exception as e:
-        print(f"Error: {e}")
+    # except Exception as e:
+    #     print(f"Error: {e}")
     
     finally:
         tank_drive.stop()
@@ -152,4 +152,4 @@ def drive_lemniscate(a=0.5, speed=0.15, loops=1):
  
  
 if __name__ == "__main__":
-    drive_lemniscate(a=0.2, speed=0.25, loops=1)
+    drive_lemniscate(a=0.1, speed=0.15, loops=1)
