@@ -10,9 +10,6 @@ from ev3dev2.display import Display
 import csv
 import time
 
-# Rotate both tank wheels one full rotation.
-# This makes each wheel turn 360 degrees in the same direction.
-
 def main():
     tank = MoveTank(OUTPUT_A, OUTPUT_B)
     tank.on_for_rotations(
