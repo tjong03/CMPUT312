@@ -33,12 +33,16 @@ def curiosity():
                 right_speed=0,
                 seconds = 1
             )
-            tank.on(left_speed = 15, right_speed = 15)
-            break
-        tank.on(
-            left_speed=left_velocity,
-            right_speed=right_velocity
-        )
+            
+            FLAG = True
+        if FLAG:
+            tank.off()
+            tank.on(left_speed = 30, right_speed = 30)
+        else:
+            tank.on(
+                left_speed=left_velocity,
+                right_speed=right_velocity
+            )
         
     
     
