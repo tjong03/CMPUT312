@@ -2,7 +2,6 @@
 from time import sleep
 from ev3dev2.motor import LargeMotor, OUTPUT_A, OUTPUT_B, SpeedPercent, MoveTank
 from ev3dev2.sensor import INPUT_1, INPUT_2
-# Remove OUTPUT_C and OUTPUT_D from this import:
 from ev3dev2.sensor.lego import TouchSensor, ColorSensor
 from ev3dev2.led import Leds
 from ev3dev2.display import Display
