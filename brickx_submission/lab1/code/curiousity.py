@@ -33,10 +33,8 @@ def curiosity():
                 right_speed=0,
                 seconds = 1
             )
-            
             FLAG = True
         if FLAG:
-            tank.off()
             tank.on(left_speed = 30, right_speed = 30)
         else:
             tank.on(
