@@ -19,29 +19,20 @@ m2 = LargeMotor(OUTPUT_C)
 L2 = 10.8
 L1 = 10
 speed = 5
-def caculatex(angle1, angle2, l):
-    return l*math.cos(angle1 + angle2) 
-
-def caculatey(angle1, angle2, l):
-    return l*math.sin(angle1 + angle2)
-def caculate_angle(position, count_per_rot):
-    return position * (360/count_per_rot)
-
 
 def main(angle1, angle2):
     
     print("start")
+    m1.on_to_position(SpeedPercent(speed), angle1)
+    m2.on_to_position(SpeedPercent(speed), angle2)
+    x = L1 * math.cos(math.radians(angle1)) + L2 * math.cos(math.radians(angle1 + angle2))
+    y = L1 * math.sin(math.radians(angle1)) + L2 * math.sin(math.radians(angle1 + angle2))
+    print("Motor angles:", m1.position, m2.position)
+    print("x:", x, "y:", y)
 
-
-    m1.on_for_degrees(speed=speed, degrees=angle1)
-    m2.on_for_degrees(speed=speed, degrees=angle2)
-    final_angle_1= math.radians(caculate_angle(m1.position,m1.count_per_rot))
-    final_angle_2 = math.radians(caculate_angle(m2.position,m2.count_per_rot))
-    print(f"(x,y) = ({caculatex(final_angle_1, 0)+caculatex(final_angle_1, final_angle_2)} {caculatey(final_angle_1, 0)+caculatey(final_angle_1, final_angle_2)}")
     
 
-if __name__ == "__main__":
-    main(30,30)
-    main(-30,-30)
-    main(90,25)
 
+
+if __name__ == "__main__":
+    main(51.96,14.95)
