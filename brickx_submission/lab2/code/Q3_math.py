@@ -1,7 +1,7 @@
 import math
 import numpy as np
 
-
+TOLERANCE = 0.1
 #tells us where the effectur currently is
 def forward_kinematics(L1, L2, a1, a2):
     x = L1 * math.cos(a1) + L2 * math.cos(a1 + a2)
@@ -43,3 +43,20 @@ def numerical_solution(W, L1, L2):
         e = math.sqrt((err[0] ** 2) + (err[1] ** 2))
         if(e < TOLERANCE):
             return guess
+
+
+def inverse_kinematics(L1, L2, x, y):
+    numerator = x ** 2 + y ** 2 - L1 ** 2 - L2 ** 2
+    denom = 2 * L1 * L2
+    D = numerator / denom
+    a2 = math.acos(D)
+
+    K = math.atan2(x, y)
+    M = math.atan2(
+        L2 * math.sin(a2),
+        L1 + L2 * math.cos(a2)
+    )
+    a1 = K - M
+    return [a1, a2]
+
+
