@@ -1,4 +1,3 @@
-
 #!/usr/bin/env python3
 import math
 from time import sleep
@@ -19,83 +18,68 @@ m1 = LargeMotor(OUTPUT_A)
 m2 = LargeMotor(OUTPUT_C)
 L2 = 10.8
 L1 = 10
-speed = 5
-def caculatex(angle1, angle2, l):
-    return l*math.cos(angle1 + angle2) 
-
-def caculatey(angle1, angle2, l):
-    return l*math.sin(angle1 + angle2)
-def caculate_angle(position, count_per_rot):
-    return position * (360/count_per_rot)
 
 
-def main(point1, point2, point3):
-    (x1,y1) = point1
-    (x2, y2) = point2
-    (x3,y3) = point3
-    # Intersection
-    D1 = ((x1**2) + (y1**2) - L1**2 - L2 **2)/ (2*L1*L2)
-    theta12 = math.acos(D1)
-    theta11 = math.atan(y1/x1) - math.atan(L2*math.sin(theta12)/(L1 +L2 *math.cos(theta12)))
-    m1.on_for_degrees(speed=speed, degrees=math.degrees(theta11))
-    m2.on_for_degrees(speed=speed, degrees=math.degrees(theta12))
-    final_x1 = 0
-    final_y1 = 0
+
+def main():
+    print("start")
+    m1.reset()
+    m2.reset()
+    while True:
+        if ts.is_pressed:
+            
+            angle1 = math.radians(m1.position)
+            angle2 = math.radians(m2.position)
+
+            x1 = L1 * math.cos(angle1) + L2 * math.cos(angle1 + angle2)
+            y1 = L1 * math.sin(angle1) + L2 * math.sin(angle1 + angle2)
+
+            print("Motor angles 1:", m1.position, m2.position)
+            print("Joint angles 1:", math.degrees(angle1), math.degrees(angle2))
+            print("Position 1:", y1, x1)
+            break
+    sleep(2)
 
     while True:
         if ts.is_pressed:
-            final_angle_1= math.radians(caculate_angle(m1.position,m1.count_per_rot))
-            final_angle_2 = math.radians(caculate_angle(m2.position,m2.count_per_rot))
-            final_x1 = caculatex(final_angle_1, 0)+caculatex(final_angle_1, final_angle_2)
-            final_y1 = caculatey(final_angle_1, 0)+caculatey(final_angle_1, final_angle_2)
-            print(f"(x,y) for p1= ({final_x1} {final_y1}")
-            break
-    # Line one
-    D2 = ((x2**2) + (y2**2) - L1**2 - L2 **2)/ (2*L1*L2)
-    theta22 = math.acos(D2)
-    theta21 = math.atan(y2/x2) - math.atan(L2*math.sin(theta12)/(L1 +L2 *math.cos(theta22)))
-    m1.on_for_degrees(speed=speed, degrees=math.degrees(theta21))
-    m2.on_for_degrees(speed=speed, degrees=math.degrees(theta22))
-    final_x2 = 0
-    final_y2 = 0
-    
-    m1.on_for_degrees(speed=speed, degrees=math.degrees(theta11 - theta21))
-    m2.on_for_degrees(speed=speed, degrees=math.degrees(theta12 - theta22))     
+            
+            angle1 = math.radians(m1.position)
+            angle2 = math.radians(m2.position)
 
-    D3 = ((x3**2) + (y3**2) - L1**2 - L2 **2)/ (2*L1*L2)
-    theta32 = math.acos(D3)
-    theta31 = math.atan(y3/x3) - math.atan(L2*math.sin(theta32)/(L1 +L2 *math.cos(theta32)))
-    m1.on_for_degrees(speed=speed, degrees=math.degrees(theta31))
-    m2.on_for_degrees(speed=speed, degrees=math.degrees(theta32))
-    final_x3 = 0
-    final_y3 = 0
+            x2 = L1 * math.cos(angle1) + L2 * math.cos(angle1 + angle2)
+            y2 = L1 * math.sin(angle1) + L2 * math.sin(angle1 + angle2)
+
+            print("Motor angles 2:", m1.position, m2.position)
+            print("Joint angles 2:", math.degrees(angle1), math.degrees(angle2))
+            print("Position 2:", y2, x2)
+            break
+    sleep(2)
     while True:
-        if ts.is_pressed:
-            final_angle_1= math.radians(caculate_angle(m1.position,m1.count_per_rot))
-            final_angle_2 = math.radians(caculate_angle(m2.position,m2.count_per_rot))
-            final_x3 = caculatex(final_angle_1, 0)+caculatex(final_angle_1, final_angle_2)
-            final_y3 = caculatey(final_angle_1, 0)+caculatey(final_angle_1, final_angle_2)
-            print(f"(x,y) for p2 = ({final_x3} {final_y3}")
-            break
-    v1 = (final_x2 - final_x1, final_y2 - final_y1)
-    v2 = (final_x3 - final_x1, final_y3 - final_y1)
-    dot = v1[0] * v2[0] + v1[1] * v2[1]
+            if ts.is_pressed:
+                
+                angle1 = math.radians(m1.position)
+                angle2 = math.radians(m2.position)
+    
+                x3 = L1 * math.cos(angle1) + L2 * math.cos(angle1 + angle2)
+                y3 = L1 * math.sin(angle1) + L2 * math.sin(angle1 + angle2)
+    
+                print("Motor angles 3:", m1.position, m2.position)
+                print("Joint angles 3:", math.degrees(angle1), math.degrees(angle2))
+                print("Position 3:", y3, x3)
+                break
 
+    v31 = (y3-y1, x3-x1)
+    v21 = (y2-y1, x2-x1)
+    dot = v31[0] * v21[0] + v31[1] * v21[1]
 
-    mag1 = math.sqrt(v1[0]**2 + v1[1]**2)
-    mag2 = math.sqrt(v2[0]**2 + v2[1]**2)
+    mag31 = math.sqrt(v31[0]**2 + v31[1]**2)
+    mag21 = math.sqrt(v21[0]**2 + v21[1]**2)
 
-    angle = math.acos(dot / (mag1 * mag2))
-    print(f" Final angle: {angle}")
-    # Line 2
+    angle = math.acos(dot / (mag31 * mag21))
+    angle_degrees = math.degrees(angle)
 
-
-
-
+    print("Final angle = " + str(angle_degrees))
 
     
-
 if __name__ == "__main__":
-    main(90,0)
-
-    
+    main()

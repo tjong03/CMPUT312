@@ -20,19 +20,32 @@ L2 = 10.8
 L1 = 10
 speed = 5
 
+
+
 def main(angle1, angle2):
-    
-    print("start")
-    m1.on_to_position(SpeedPercent(speed), angle1)
-    m2.on_to_position(SpeedPercent(speed), angle2)
-    x = L1 * math.cos(math.radians(angle1)) + L2 * math.cos(math.radians(angle1 + angle2))
-    y = L1 * math.sin(math.radians(angle1)) + L2 * math.sin(math.radians(angle1 + angle2))
-    print("Motor angles:", m1.position, m2.position)
-    print("x:", x, "y:", y)
+    m1.reset()
+    m2.reset()      
 
-    
+    print("Returning to starting position...")
 
+    m1.on_for_degrees(SpeedPercent(speed), angle1)
+    m2.on_for_degrees(SpeedPercent(speed), angle2)
+
+
+    x = (
+        L1 * math.cos(math.radians(angle1))
+        + L2 * math.cos(math.radians(angle1 + angle2))
+    )   
+
+    y = (
+        L1 * math.sin(math.radians(angle1))
+        + L2 * math.sin(math.radians(angle1 + angle2))
+    )
+    # X and y are flipped
+    print(m1.position, m2.position)
+    print(y,x)
 
 
 if __name__ == "__main__":
-    main(51.96,14.95)
+    main(90,-50)
+    #main(30, 30)

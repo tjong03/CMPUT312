@@ -19,33 +19,43 @@ m2 = LargeMotor(OUTPUT_C)
 L2 = 10.8
 L1 = 10
 
-START_ANGLE_1 = 51.96
-START_ANGLE_2 = 14.95
+
 
 def main():
     print("start")
+    m1.reset()
+    m2.reset()
     while True:
         if ts.is_pressed:
-            #angle1 = math.radians(m1.position - START_ANGLE_1)
-            #angle2 = math.radians(m2.position - START_ANGLE_2)
-            angle1 = math.radians(m1.position + START_ANGLE_1)
-            angle2 = math.radians(m2.position + START_ANGLE_2)
-
-            x = L1 * math.cos(angle1) + L2 * math.cos(angle1 + angle2)
-            y = L1 * math.sin(angle1) + L2 * math.sin(angle1 + angle2)
-
-            print("Motor angles:", m1.position, m2.position)
-            print("Joint angles:", math.degrees(angle1), math.degrees(angle2))
-            print("Position:", x, y)
             
- 
+            angle1 = math.radians(m1.position)
+            angle2 = math.radians(m2.position)
 
+            x1 = L1 * math.cos(angle1) + L2 * math.cos(angle1 + angle2)
+            y1 = L1 * math.sin(angle1) + L2 * math.sin(angle1 + angle2)
 
+            print("Motor angles 1:", m1.position, m2.position)
+            print("Joint angles 1:", math.degrees(angle1), math.degrees(angle2))
+            print("Position 1:", y1, x1)
+            break
+    sleep(2)
+    while True:
+        if ts.is_pressed:
+            
+            angle1 = math.radians(m1.position)
+            angle2 = math.radians(m2.position)
 
+            x2 = L1 * math.cos(angle1) + L2 * math.cos(angle1 + angle2)
+            y2 = L1 * math.sin(angle1) + L2 * math.sin(angle1 + angle2)
 
+            print("Motor angles 2:", m1.position, m2.position)
+            print("Joint angles 2:", math.degrees(angle1), math.degrees(angle2))
+            print("Position 2:", y2, x2)
+            break
 
+    distance = math.sqrt((x2-x1)**2 + (y2-y1)**2)
+    print("distance = " + str(distance))
     
-
 if __name__ == "__main__":
     main()
 
