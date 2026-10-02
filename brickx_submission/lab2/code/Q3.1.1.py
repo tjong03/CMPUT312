@@ -25,27 +25,28 @@ L1 = 10
 target = []
 # iterations for the numerical method
 iterations = 5
-
-
-def caculatex(angle1, angle2, l):
-    return l*math.cos(angle1 + angle2) 
-
-def caculatey(angle1, angle2, l):
-    return l*math.sin(angle1 + angle2)
-
 def caculate_angle(position, count_per_rot):
     return position * (360/count_per_rot)
 
 
 def move_numerical_method():
-    guess = [10, 10]
+    initial_1 = m1.position
+    initial_2 = m2.position
+    guess = [2, 2]
     for _ in range(iterations):
         guess = numerical_solution(target, L1, L2, guess)
-        cur_1, cur_2 = m1.position, m2.position
+        
+        cur_1 = m1.position
+        cur_2 = m2.position
+        
+        # gets the desired postion by motor
         desired_1 = math.degrees(guess[0])
         desired_2 = math.degrees(guess[1])
+
+        # calculates the distance we want to move the motors
         delta1 = desired_1 - cur_1
         delta2 = desired_2 - cur_2
+
         m1.on_for_degrees(speed=speed, degrees=delta1)
         m2.on_for_degrees(speed=speed, degrees=delta2)
     
@@ -57,7 +58,7 @@ def main(angle1, angle2):
     
     print("start")
     move_numerical_method()
-    
+
 
 
 
