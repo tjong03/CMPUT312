@@ -47,5 +47,7 @@ def main(angle1, angle2):
 
 
 if __name__ == "__main__":
-    main(90,-50)
+    main(90,90)
+    #main(90,-50)
     #main(30, 30)
+    #main(90, 90)
