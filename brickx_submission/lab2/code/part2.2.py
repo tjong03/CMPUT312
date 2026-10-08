@@ -20,8 +20,6 @@ L2 = 10.8
 L1 = 10
 speed = 5
 
-
-
 def main(angle1, angle2):
     m1.reset()
     m2.reset()      
@@ -30,7 +28,6 @@ def main(angle1, angle2):
 
     m1.on_for_degrees(SpeedPercent(speed), angle1)
     m2.on_for_degrees(SpeedPercent(speed), angle2)
-
 
     x = (
         L1 * math.cos(math.radians(angle1))
@@ -41,7 +38,8 @@ def main(angle1, angle2):
         L1 * math.sin(math.radians(angle1))
         + L2 * math.sin(math.radians(angle1 + angle2))
     )
-    # X and y are flipped
+
+    # x and y are flipped
     print(m1.position, m2.position)
     print(y,x)
 
