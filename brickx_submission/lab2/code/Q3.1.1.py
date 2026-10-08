@@ -27,14 +27,6 @@ target = [0, 20.8]
 # iterations for the numerical method
 iterations = 5
 
-def calcxy(angle1, angle2):
-    a1 = math.radians(angle1)
-    a2 = math.radians(angle2)
-    return forward_kinematics(L1, L2, a1, a2)
-
-def caculate_angle(position, count_per_rot):
-    return position * (360/count_per_rot)
-
 def solve(target, method):
     x, y = target
     if method == "analytical":
