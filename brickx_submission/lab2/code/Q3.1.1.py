@@ -23,7 +23,7 @@ L2 = 10.8
 L1 = 10
 
 #TODO add the target
-target = [0, 20.8]
+target = [-8, 10]
 # iterations for the numerical method
 iterations = 5
 
@@ -37,6 +37,11 @@ def solve(target, method):
 def move_to(a1,a2):
     m1.on_to_position(SPEED, math.degrees(a1))
     m2.on_to_position(SPEED, math.degrees(a2))
+    
+def calcxy(angle1, angle2):
+    a1 = math.radians(angle1)
+    a2 = math.radians(angle2)
+    return forward_kinematics(L1, L2, a1, a2)
 
 def go_to(target, method):
     a1, a2 = solve(target, method)
