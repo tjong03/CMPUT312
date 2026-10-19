@@ -23,7 +23,8 @@ L2 = 10.8
 L1 = 10
 
 #TODO add the target
-target = [-8, 10]
+start = [10, 10]
+target = [15, 15]
 # iterations for the numerical method
 iterations = 5
 
@@ -81,7 +82,8 @@ def main():
     m2.reset()
     print("start")
     #move_numerical_method()
-    go_to([float(target[0]), float(target[1])], "numerical")
+    go_to([float(start[0]), float(start[1])], "analytical")
+    go_to([float(target[0]), float(target[1])], "analytical")
 
 
 if __name__ == "__main__":
