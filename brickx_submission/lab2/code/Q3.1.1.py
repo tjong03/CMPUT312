@@ -23,17 +23,10 @@ L2 = 10.8
 L1 = 10
 
 #TODO add the target
-target = [0, 20.8]
+start = [10, 10]
+target = [15, 15]
 # iterations for the numerical method
 iterations = 5
-
-def calcxy(angle1, angle2):
-    a1 = math.radians(angle1)
-    a2 = math.radians(angle2)
-    return forward_kinematics(L1, L2, a1, a2)
-
-def caculate_angle(position, count_per_rot):
-    return position * (360/count_per_rot)
 
 def solve(target, method):
     x, y = target
@@ -45,6 +38,11 @@ def solve(target, method):
 def move_to(a1,a2):
     m1.on_to_position(SPEED, math.degrees(a1))
     m2.on_to_position(SPEED, math.degrees(a2))
+    
+def calcxy(angle1, angle2):
+    a1 = math.radians(angle1)
+    a2 = math.radians(angle2)
+    return forward_kinematics(L1, L2, a1, a2)
 
 def go_to(target, method):
     a1, a2 = solve(target, method)
@@ -84,7 +82,8 @@ def main():
     m2.reset()
     print("start")
     #move_numerical_method()
-    go_to([float(target[0]), float(target[1])], "numerical")
+    go_to([float(start[0]), float(start[1])], "analytical")
+    go_to([float(target[0]), float(target[1])], "analytical")
 
 
 if __name__ == "__main__":
