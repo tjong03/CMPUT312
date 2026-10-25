@@ -16,8 +16,8 @@ HOME_X = 0.0
 HOME_Y = 20.0
 
 # Define line start and end points (x, y)
-start_point = [10.0, 10.0]
-end_point = [-10.0, 10.0]
+start_point = [14, 8.0]
+end_point = [-15, 12]
 
 # initial angle offsets for (0, 20)
 init_a1, init_a2 = inverse_kinematics(L1, L2, HOME_X, HOME_Y)
@@ -70,7 +70,7 @@ def draw_straight_line_smooth(p1, p2, step_resolution=0.25, max_speed=20.0):
     print("Distance: {:.2f} | Steps: {} | Max Speed: {} | Tracking path...".format(distance, num_steps, max_speed))
 
     Kp = 1.5  
-    TOLERANCE = 4.0  
+    TOLERANCE = 3.0  
     
     last_speed1 = 0.0
     last_speed2 = 0.0
@@ -115,7 +115,7 @@ def main():
     m2.reset()
     
     print("Checking start position...")
-    if not is_in_workspace(start_point[0], start_point[1]):
+    if not is_in_workspace(start_point[0], start_point[ 1]):
         print("Start point is out of bounds. Exiting.")
         return
 
@@ -125,7 +125,7 @@ def main():
     sleep(1.0)
     
     print("Drawing straight line...")
-    draw_straight_line_smooth(start_point, end_point, step_resolution=0.90, max_speed=5.0)
+    draw_straight_line_smooth(start_point, end_point, step_resolution=0.5, max_speed=5.0)
     print("Line drawing complete.")
 
 if __name__ == "__main__":
