@@ -16,8 +16,8 @@ import collections
 
 #####HSV Colour Ranges#################
 #If the ball is red (0-10) or (170-180)
-redLowMask = (0, 72, 107)
-redHighMask = (50, 227, 158)
+redLowMask = (150, 69, 0)
+redHighMask = (180, 255, 255)
 
 #If the ball is blue
 blueLowMask = (100, 150, 0)
@@ -28,8 +28,8 @@ orangeLowMask = (5, 50, 50)
 orangeHighMask = (20, 255, 255)
 
 #If the ball is green
-greenLowMask= (25, 54, 58)
-greenHighMask= (150, 181, 130)
+greenLowMask= (28, 62, 42)
+greenHighMask= (62, 184, 177)
 ########################################
 
 class Tracker:
@@ -38,6 +38,7 @@ class Tracker:
         self.point = (0, 0)
         self.goal = (0, 0)
         self.lock = threading.Lock()
+        self.masks = {}   # latest binary mask per colour, for the debug window
         # (timestamp, u, v) for every successful detection, newest last
         self.hist = {'point': collections.deque(maxlen=60),
                      'goal': collections.deque(maxlen=60)}
@@ -69,9 +70,6 @@ class Tracker:
         # if using firewire, 
         # vc = cv2.VideoCapture(0, cv2.CAP_DC1394)
         vc.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # don't let old frames queue up (not honoured by every driver)
-        #vc.set(cv2.CAP_PROP_AUTO_EXPOSURE, 0.25) # or turn off auto depending on backend
-        #vc.set(cv2.CAP_EXPOSURE, -6)             # set a fixed exposure value
-        #vc.set(cv2.CAP_AUTO_WB, 0)               # lock white balance
         if vc.isOpened(): # try to get the first frame
             rval, frame = vc.read()
         else:
@@ -98,8 +96,9 @@ class Tracker:
                 with self.lock:
                     self.hist['goal'].append((now, u, v))
 
-            # Shows the original image with the detected circles drawn.
+            # Shows the original image with the detected circles drawn, plus the masks.
             cv2.imshow("Result", frame)
+            self.ShowMasks(pointColor, goalColor, circlesPoint is not None, circlesGoal is not None)
 
             # check if esc key pressed
             key = cv2.waitKey(20)
@@ -111,34 +110,38 @@ class Tracker:
         print("Tracker Ended")
 
     def GetLocation(self, frame, color):
-        # Uncomment for gaussian blur
-        #blurred = cv2.GaussianBlur(frame, (11, 11), 0)
-        blurred = cv2.medianBlur(frame,11)
-        hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
-        if color == 'r':
-            # Red Tracking
-            mask = cv2.inRange(hsv, redLowMask, redHighMask)
-        if color == 'o':
-            # Orange Tracking
-            mask = cv2.inRange(hsv, orangeLowMask, orangeHighMask)
-        if color == 'b':
-            # Blue Tracking
-            mask = cv2.inRange(hsv, blueLowMask, blueHighMask)
-        if color == 'g':
-            # Green Tracking
-            mask = cv2.inRange(hsv, greenLowMask, greenHighMask)
+        # Gaussian blur BEFORE the HSV conversion, same as the HSV tuner, so tuned ranges transfer directly
+        blurred = cv2.GaussianBlur(frame, (5, 5), 0)
+        hsv = cv2.cvtColor(blurred, cv2.COLOR_BGR2HSV)
+        lo, hi = {'r': (redLowMask, redHighMask), 'o': (orangeLowMask, orangeHighMask),
+                  'b': (blueLowMask, blueHighMask), 'g': (greenLowMask, greenHighMask)}[color]
+        mask = cv2.inRange(hsv, lo, hi)
         # Perform erosion and dilation in the image (in 11x11 pixels squares) in order to reduce the "blips" on the mask
-        mask = cv2.erode(mask, np.ones((11, 11),np.uint8), iterations=2)
-        mask = cv2.dilate(mask, np.ones((11, 11),np.uint8), iterations=5)
+        mask = cv2.erode(mask, np.ones((11, 11), np.uint8), iterations=2)
+        mask = cv2.dilate(mask, np.ones((11, 11), np.uint8), iterations=5)
+        self.masks[color] = mask                      # shown in the "Masks" window
         # Mask the blurred image so that we only consider the areas with the desired colour
-        masked_blurred = cv2.bitwise_and(blurred,blurred, mask= mask)
-        # masked_blurred = cv2.bitwise_and(frame,frame, mask= mask)
+        masked_blurred = cv2.bitwise_and(blurred, blurred, mask=mask)
         # Convert the masked image to gray scale (Required by HoughCircles routine)
         result = cv2.cvtColor(masked_blurred, cv2.COLOR_BGR2GRAY)
         # Detect circles in the image using Canny edge and Hough transform
         circles = cv2.HoughCircles(result, cv2.HOUGH_GRADIENT, 1.5, 300, param1=100, param2=20, minRadius=20, maxRadius=200)
         return circles
-            
+
+    def ShowMasks(self, pointColor, goalColor, foundPoint, foundGoal):
+        """Side-by-side debug view of the two masks (white = pixels inside the HSV range)."""
+        panels = []
+        for color, label, found in ((pointColor, "end effector", foundPoint), (goalColor, "target", foundGoal)):
+            m = self.masks.get(color)
+            if m is None:
+                return
+            p = cv2.cvtColor(m, cv2.COLOR_GRAY2BGR)
+            txt = "{} ('{}'): {}  ({} px)".format(label, color, "FOUND" if found else "LOST", int(cv2.countNonZero(m)))
+            cv2.putText(p, txt, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
+                        (0, 255, 0) if found else (0, 0, 255), 2)
+            panels.append(p)
+        cv2.imshow("Masks", np.hstack(panels))
+
     def DrawCircles(self, frame, circles, dotColor):
         # ensure at least some circles were found
         if circles is not None:

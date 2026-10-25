@@ -2,8 +2,13 @@
 # RUN ON LAPTOP (Python 3.6). Pure-python 2x2 linear algebra, same style as before.
 #
 # Usage:
-#   python3 part2_full.py trial   # stationary targets: runs to the stopping criterion, logs to uvs_trials.csv
-#   python3 part2_full.py track   # moving target: runs until Ctrl-C
+#   python3 part2_full.py trial   # per trial: latch the target position once, drive to it, stop, log to uvs_trials.csv
+#   python3 part2_full.py track   # follow the target continuously until Ctrl-C
+#
+# Lost-dot behaviour (both modes):
+#   * target (red) hidden      -> keep driving toward its LAST KNOWN position
+#   * end effector (green) hidden -> stop moving and wait until it is visible again (trial mode gives up after LOST_TIMEOUT)
+#   * nothing in here raises on a lost dot
 import csv
 import math
 import os
@@ -11,12 +16,12 @@ import sys
 import time
 from queue import Queue
 from server import Server
-from color_tracking2 import Tracker
+from color_tracking import Tracker
 
 # ------------------------------------------------------------------
 # Tunables
 # ------------------------------------------------------------------
-CAM_LATENCY = 0.30   # s: wait this long after the motors stop before trusting the image (see note in README below)
+CAM_LATENCY = 0.30   # s: wait this long after the motors stop before trusting the image
 KP          = 0.5    # fraction of the image error removed per step (0 < KP <= 1)
 ALPHA       = 0.3    # Broyden update strength (0 = frozen Jacobian, 1 = full secant update)
 DAMPING     = 0.05   # damped-least-squares damping, relative to J's typical singular value
@@ -27,6 +32,9 @@ HOLD_N      = 3      # consecutive "reached" measurements required to stop in tr
 HYST        = 1.5    # once reached, don't restart motion until error exceeds HYST * STOP_PX
 MAX_ITERS   = 60     # give up on a trial after this many moves
 DELTA_THETA = 8.0    # deg: probe size for the initial Jacobian
+OBS_TIMEOUT  = 1.5   # s: how long to wait for fresh end-effector detections before calling it "not visible"
+GOAL_TIMEOUT = 0.4   # s: same for the target (short: a covered target is expected, don't stall the loop)
+LOST_TIMEOUT = 5.0   # s: trial mode only - end the trial if the end effector stays hidden this long
 
 # ------------------------------------------------------------------
 # Small linear-algebra helpers
@@ -114,22 +122,53 @@ def move(server, queue, d1, d2):
     return time.time()
 
 
-def observe(tracker, since):
-    """Fresh (point, goal) pixel positions captured after `since`, or None if either is lost."""
-    p = tracker.measure('point', since)
-    g = tracker.measure('goal', since)
-    if p is None or g is None:
-        return None
-    return p, g
-
-
-def reacquire(tracker):
-    """Block until both dots are visible again. Never move the arm blind."""
+def acquire_point(tracker, since=None, timeout=None):
+    """
+    Fresh end-effector position. If the dot isn't visible the arm is NOT moved: we just keep
+    looking until it is (timeout=None) or until `timeout` seconds have passed (returns None).
+    """
+    t0 = time.time()
+    if since is None:
+        since = t0
     while True:
-        obs = observe(tracker, time.time())
-        if obs is not None:
-            return obs
-        print("Waiting for both green (end effector) and red (target) dots to be visible...")
+        p = tracker.measure('point', since, timeout=OBS_TIMEOUT)
+        if p is not None:
+            return p
+        if timeout is not None and time.time() - t0 >= timeout:
+            return None
+        print("End-effector dot not visible - holding still until it is...")
+        since = time.time()
+
+
+def acquire_goal(tracker):
+    """Block until the target dot is seen; returns its position."""
+    while True:
+        g = tracker.measure('goal', time.time(), n=3, timeout=OBS_TIMEOUT)
+        if g is not None:
+            return g
+        print("Target dot not visible - place the target in view...")
+
+
+def measure_still(tracker, p, g, track, ee_timeout):
+    """
+    Re-measure while the arm is stationary. Returns (p, g, ee_ok).
+    A hidden target keeps its last known position; a hidden end effector is waited for
+    (ee_ok=False only if ee_timeout expires). In trial mode the goal is never re-measured.
+    """
+    t0 = time.time()
+    pn = tracker.measure('point', t0, timeout=OBS_TIMEOUT)
+    if pn is None:
+        pn = acquire_point(tracker, timeout=ee_timeout)
+        if pn is None:
+            return p, g, False
+    if track:
+        gn = tracker.measure('goal', t0, n=3, timeout=GOAL_TIMEOUT)
+        if gn is not None:
+            g = gn
+        else:
+            print("Target not visible - keeping last known position {}".format(
+                "(none yet)" if g is None else "({:.0f},{:.0f})".format(g[0], g[1])))
+    return pn, g, True
 
 
 # ------------------------------------------------------------------
@@ -142,24 +181,21 @@ def estimate_jacobian(tracker, server, queue, delta=DELTA_THETA):
         J = [[du/dtheta1, du/dtheta2],
              [dv/dtheta1, dv/dtheta2]]      (px / deg)
     Each joint is probed alone with a finite difference; the baseline is re-measured after
-    each probe returns so gear backlash doesn't leak into the next column.
+    each probe returns so gear backlash doesn't leak into the next column. If the dot is
+    hidden at any point the arm waits (it never raises).
     """
     print("Estimating initial Image Jacobian...")
-    p0 = reacquire(tracker)[0]
+    p0 = acquire_point(tracker)
     cols = []
     for axis in (0, 1):
         d = [0.0, 0.0]
         d[axis] = delta
         t = move(server, queue, d[0], d[1])
-        p1 = tracker.measure('point', t + CAM_LATENCY)
-        if p1 is None:
-            raise RuntimeError("Lost the end-effector dot during Jacobian estimation")
+        p1 = acquire_point(tracker, since=t + CAM_LATENCY)
         cols.append(((p1[0] - p0[0]) / delta, (p1[1] - p0[1]) / delta))
 
         t = move(server, queue, -d[0], -d[1])
-        p0 = tracker.measure('point', t + CAM_LATENCY)
-        if p0 is None:
-            raise RuntimeError("Lost the end-effector dot during Jacobian estimation")
+        p0 = acquire_point(tracker, since=t + CAM_LATENCY)
 
     J = [[cols[0][0], cols[1][0]],
          [cols[0][1], cols[1][1]]]
@@ -186,15 +222,34 @@ def broyden_update(J, dq, dy, alpha=ALPHA):
 
 def servo(tracker, server, queue, J, track_forever):
     """
-    Returns (J, p, g, dist, iterations, converged).
-    track_forever=False: stop after HOLD_N consecutive measurements within STOP_PX (or MAX_ITERS moves).
-    track_forever=True : never stop; hold still while within tolerance, re-engage if the target moves away.
+    Returns (J, p, g, dist, iterations, status).  p, g, dist are the last known values.
+    status: "converged" | "max_iters" | "ee_lost" | "ee_lost_near_goal"
+
+    track_forever=False (trial): the target position is measured ONCE here and latched, so the arm
+        covering the target later cannot affect the trial. Stops after HOLD_N consecutive
+        measurements within STOP_PX.
+    track_forever=True: the target is re-measured every iteration; if it is hidden the last known
+        position is used. Never returns (Ctrl-C to stop).
     """
-    p, g = reacquire(tracker)
+    ee_timeout = None if track_forever else LOST_TIMEOUT
+
+    p = acquire_point(tracker)
+    if track_forever:
+        g = tracker.measure('goal', time.time(), n=3, timeout=GOAL_TIMEOUT)   # may be None for now
+    else:
+        g = acquire_goal(tracker)
+        print("Target latched at ({:.0f},{:.0f})".format(g[0], g[1]))
     reached = 0
     iters = 0
 
     while True:
+        if g is None:                       # track mode and the target has never been seen
+            print("Waiting for the target dot...")
+            p, g, ok = measure_still(tracker, p, g, track_forever, ee_timeout)
+            if not ok:
+                return J, p, g, float('nan'), iters, "ee_lost"
+            continue
+
         e = [[g[0] - p[0]], [g[1] - p[1]]]
         dist = vector_norm(e)
 
@@ -203,20 +258,22 @@ def servo(tracker, server, queue, J, track_forever):
         if dist < thresh:
             reached += 1
             if not track_forever and reached >= HOLD_N:
-                return J, p, g, dist, iters, True
-            p, g = reacquire(tracker)          # arm is still; just refresh the measurement
+                return J, p, g, dist, iters, "converged"
+            p, g, ok = measure_still(tracker, p, g, track_forever, ee_timeout)   # arm is still; refresh
+            if not ok:
+                return J, p, g, dist, iters, ("ee_lost_near_goal" if dist < 3 * STOP_PX else "ee_lost")
             continue
         reached = 0
 
         if not track_forever and iters >= MAX_ITERS:
-            return J, p, g, dist, iters, False
+            return J, p, g, dist, iters, "max_iters"
 
         # --- 2.4 motion update:  dq = Kp * J+ * e,  direction-preserving step limit ---
         Jp = damped_pinv(J)
         if Jp is None:
             print("Warning: Jacobian degenerate. Re-estimating.")
             J = estimate_jacobian(tracker, server, queue)
-            p, g = reacquire(tracker)
+            p = acquire_point(tracker)
             continue
         dq_cmd = scalar_multiply(KP, matrix_multiply(Jp, e))
         d1, d2 = limit_step(dq_cmd[0][0], dq_cmd[1][0])
@@ -226,17 +283,27 @@ def servo(tracker, server, queue, J, track_forever):
         # --- 2.5 apply, then wait for a *fresh* image before measuring ---
         t_done = move(server, queue, d1, d2)
         iters += 1
-        obs = observe(tracker, t_done + CAM_LATENCY)
-        if obs is None:
-            p, g = reacquire(tracker)          # lost something: re-measure, skip the Broyden update
-            continue
-        p_next, g_next = obs
+        since = t_done + CAM_LATENCY
+        p_next = tracker.measure('point', since, timeout=OBS_TIMEOUT)
+        g_next = tracker.measure('goal', since, n=3, timeout=GOAL_TIMEOUT) if track_forever else None
+
+        if p_next is None:
+            # End effector hidden after the move: STOP and wait for it. The arm is stationary now, so
+            # the displacement seen once it reappears still belongs to this step's (d1, d2).
+            p_next = acquire_point(tracker, timeout=ee_timeout)
+            if p_next is None:
+                return J, p, g, dist, iters, ("ee_lost_near_goal" if dist < 3 * STOP_PX else "ee_lost")
+        if track_forever:
+            if g_next is not None:
+                g = g_next
+            else:
+                print("Target not visible - continuing to last known position ({:.0f},{:.0f})".format(g[0], g[1]))
 
         # --- 2.3 Broyden update from the measured image displacement ---
         dy = [[p_next[0] - p[0]], [p_next[1] - p[1]]]
         J = broyden_update(J, [[d1], [d2]], dy)
 
-        p, g = p_next, g_next
+        p = p_next
 
 
 # ------------------------------------------------------------------
@@ -268,7 +335,7 @@ def main():
                 w = csv.writer(f)
                 if new_file:
                     w.writerow(["trial", "target_u", "target_v", "final_u", "final_v",
-                                "error_px", "iterations", "converged", "seconds"])
+                                "error_px", "iterations", "status", "seconds"])
                 trial = 0
                 while True:
                     cmd = input("\nPlace the target, then press Enter to run a trial (q to quit): ")
@@ -276,12 +343,12 @@ def main():
                         break
                     trial += 1
                     t0 = time.time()
-                    J, p, g, dist, iters, ok = servo(tracker, server, queue, J, track_forever=False)
+                    J, p, g, dist, iters, status = servo(tracker, server, queue, J, track_forever=False)
                     w.writerow([trial, round(g[0], 1), round(g[1], 1), round(p[0], 1), round(p[1], 1),
-                                round(dist, 1), iters, ok, round(time.time() - t0, 1)])
+                                round(dist, 1), iters, status, round(time.time() - t0, 1)])
                     f.flush()
-                    print("Trial {}: target=({:.0f},{:.0f}) final=({:.0f},{:.0f}) error={:.1f}px iters={} {}".format(
-                        trial, g[0], g[1], p[0], p[1], dist, iters, "OK" if ok else "DID NOT CONVERGE"))
+                    print("Trial {}: target=({:.0f},{:.0f}) final=({:.0f},{:.0f}) error={:.1f}px iters={} status={}".format(
+                        trial, g[0], g[1], p[0], p[1], dist, iters, status))
 
     except KeyboardInterrupt:
         print("\nShutting down Visual Servoing Loop...")
