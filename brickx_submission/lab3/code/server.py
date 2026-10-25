@@ -1,4 +1,4 @@
-#!/usr/bin/python
+#!/usr/bin/python3
 # RUN ON LAPTOP USING PYTHON 3.6
 
 import socket
@@ -6,18 +6,20 @@ import time
 from queue import Queue
 
 # This class handles the Server side of the comunication between the laptop and the brick.
+
 class Server:
     def __init__(self, host, port):
-       # setup server socket
-        serversocket = socket.socket(socket.AF_INET, socket.SOCK_STREAM) 
-        # We need to use the ip address that shows up in ipconfig for the usb ethernet adapter that handles the comunication between the PC and the brick
-        print("Setting up Server\nAddress: " + host + "\nPort: " + str(port))
+        # Must be AF_INET6 for fe80:: IPv6 addresses
+        serversocket = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
         
+        # Enable instant address reuse to prevent "Address already in use" errors
+        serversocket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        
+        print("Setting up Server\nAddress: " + host + "\nPort: " + str(port))
         serversocket.bind((host, port))
-        # queue up to 5 requests
-        serversocket.listen(5) 
+        serversocket.listen(5)
         self.cs, addr = serversocket.accept()
-        print ("Connected to: " + str(addr))
+        print("Connected to: " + str(addr))
 
     # Sends set of angles to the brick via TCP.
     # Input: base_angle [Float]: The angle by which we want the base to move
@@ -43,14 +45,3 @@ class Server:
     # Lets the client know that it should disable safety mode on its end
     def sendDisableSafetyMode(self):
         self.cs.send("SAFETY_OFF".encode("UTF-8"))
-
-
-
-host = "192.168.0.2"
-port = 9999
-server = Server(host, port)
-queue = Queue()
-
-while True:
-    time.sleep(10)
-    server.sendAngles(10, 10, queue)

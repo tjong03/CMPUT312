@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
+# Usage:  python3 part1.1.py x1 y1 x2 y2     (e.g. python3 part1.1.py 10 10 -10 10)
 import math
+import sys
 import time
 from time import sleep
 from ev3dev2.motor import LargeMotor, OUTPUT_A, OUTPUT_C
@@ -15,10 +17,6 @@ L2 = 10.8
 HOME_X = 0.0
 HOME_Y = 20.0
 
-# Define line start and end points (x, y)
-start_point = [14, 8.0]
-end_point = [-15, 12]
-
 # initial angle offsets for (0, 20)
 init_a1, init_a2 = inverse_kinematics(L1, L2, HOME_X, HOME_Y)
 OFFSET_1 = math.degrees(init_a1)
@@ -28,7 +26,7 @@ def is_in_workspace(x, y):
     distance = math.hypot(x, y)
     r_max = L1 + L2
     r_min = abs(L1 - L2)
-    return (r_min - 0.01) <= distance <= (r_max + 0.01)
+    return (r_min - 0.01) <= distance <= (r_max + 0.01) and y >= 0.0
 
 def move_to_start(a1, a2):
     """get to the initial starting point."""
@@ -107,7 +105,32 @@ def draw_straight_line_smooth(p1, p2, step_resolution=0.25, max_speed=20.0):
     
     return True
 
+def parse_args(argv):
+    """Usage: part1.1.py x1 y1 x2 y2  ->  ([x1, y1], [x2, y2]), or None (after printing why) if invalid."""
+    usage = "Usage: python3 part1.1.py x1 y1 x2 y2   (e.g. python3 part1.1.py 10 10 -10 10)"
+    if len(argv) != 5:
+        print("Expected 4 values (x1 y1 x2 y2), got {}.\n{}".format(len(argv) - 1, usage))
+        return None
+    try:
+        x1, y1, x2, y2 = [float(a) for a in argv[1:5]]
+    except ValueError:
+        print("All four values must be numbers.\n" + usage)
+        return None
+    for name, (x, y) in (("Start", (x1, y1)), ("End", (x2, y2))):
+        if not is_in_workspace(x, y):
+            print("{} point ({:.2f}, {:.2f}) is outside the workspace (reach {:.2f} to {:.2f}).".format(
+                name, x, y, abs(L1 - L2), L1 + L2))
+            return None
+    return [x1, y1], [x2, y2]
+
 def main():
+    points = parse_args(sys.argv)
+    if points is None:
+        return
+    start_point, end_point = points
+
+    print("Line from ({:.2f}, {:.2f}) to ({:.2f}, {:.2f})".format(
+        start_point[0], start_point[1], end_point[0], end_point[1]))
     print("Ensure arm is positioned at (0, 20). Starting in 3 seconds...")
     sleep(3.0)
     

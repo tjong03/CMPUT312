@@ -10,9 +10,8 @@ import threading
 import time
 
 #####HSV Colour Ranges#################
-#If the ball is red (0-10) or (170-180)
-redLowMask = (0, 157, 121)
-redHighMask = (6, 177, 159)
+redLowMask = (0, 72, 107)
+redHighMask = (16, 227, 158)
 
 #If the ball is blue
 blueLowMask = (100, 150, 0)
@@ -23,15 +22,15 @@ orangeLowMask = (5, 50, 50)
 orangeHighMask = (20, 255, 255)
 
 #If the ball is green
-greenLowMask= (58, 65, 45)
-greenHighMask= (76, 149, 124)
+greenLowMask= (25, 54, 58)
+greenHighMask= (100, 181, 130)
 ########################################
 
 class Tracker:
 
     def __init__(self, pointColor, goalColor):
-        self.point = (0,0,0)
-        self.goal = (0,0,0)
+        self.point = (0, 0)
+        self.goal = (0, 0)
         thread = threading.Thread(target=self.TrackerThread, args=(pointColor, goalColor), daemon=True)
         thread.start()
 
@@ -54,10 +53,9 @@ class Tracker:
             self.DrawCircles(frame, circlesGoal, (0, 0, 255))
 
             if circlesPoint is not None:
-                self.point = circlesPoint[0]
-            
+                self.point = (float(circlesPoint[0][0][0]), float(circlesPoint[0][0][1]))
             if circlesGoal is not None:
-                self.goal = circlesGoal[0]
+                self.goal = (float(circlesGoal[0][0][0]), float(circlesGoal[0][0][1]))
 
             # Shows the original image with the detected circles drawn.
             cv2.imshow("Result", frame)
@@ -115,11 +113,3 @@ class Tracker:
         
             
         
-
-print("Tracker Setup")
-tracker = Tracker('g', 'r')
-print("Moving on")
-while True:
-    print("Point is at: "+str(tracker.point))
-    print("Goal is at: "+str(tracker.goal))
-    time.sleep(2)

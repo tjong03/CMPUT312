@@ -18,7 +18,7 @@ vh = 'V High'
 cap = cv.VideoCapture(1)
 # if using firewire camera
 # cap = cv.VideoCapture(0, cv.CAP_DC1394) # firewire camera 
-
+0
 # create window for the slidebars
 cv.namedWindow(barsWindow, flags = cv.WINDOW_AUTOSIZE)
 
