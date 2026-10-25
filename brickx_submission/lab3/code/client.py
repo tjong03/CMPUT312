@@ -3,7 +3,10 @@
 import socket
 import subprocess
 import time
-from ev3dev2.motor import LargeMotor, OUTPUT_A, OUTPUT_C, SpeedPercent
+from ev3dev2.motor import LargeMotor, OUTPUT_A, OUTPUT_C, SpeedPercent, SpeedDPS
+
+MAX_DPS    = 90.0   # hard cap on commanded joint speed (deg/s), whatever the laptop asks for
+WATCHDOG_S = 0.8    # if no command arrives for this long while moving, stop the motors
 
 def parse_neighbours(text):
     """fe80:: addresses from `ip -6 neigh show` output, skipping dead entries."""
@@ -66,7 +69,7 @@ class Client:
                 try:
                     s.settimeout(3)
                     s.connect((addr, port, 0, scope))
-                    s.settimeout(None)
+                    s.settimeout(WATCHDOG_S)
                     self.s = s
                     print("Connected to " + addr + " via " + iface)
                     break
@@ -81,11 +84,16 @@ class Client:
 
         self.motor_base = LargeMotor(OUTPUT_A)
         self.motor_joint = LargeMotor(OUTPUT_C)
+        self.moving = False
 
     def pollData(self):
-        print("Waiting for Data")
-        data = self.s.recv(128).decode("UTF-8")
-        print("Data Received: " + data)
+        """Next command, "" if the laptop closed the link, or None if nothing arrived for WATCHDOG_S seconds."""
+        try:
+            data = self.s.recv(128).decode("UTF-8")
+        except socket.timeout:
+            return None
+        if not data.startswith("V,"):          # speed commands arrive ~10x/s: don't flood the log
+            print("Data Received: " + data)
         return data
 
     def sendDone(self):
@@ -93,6 +101,24 @@ class Client:
 
     def sendReset(self):
         self.s.send("RESET".encode("UTF-8"))
+
+    def setSpeeds(self, w1, w2):
+        """Run both joints continuously at w1, w2 deg/s (0 = stop and hold position)."""
+        for motor, w in ((self.motor_base, w1), (self.motor_joint, w2)):
+            w = max(-MAX_DPS, min(MAX_DPS, w))
+            if abs(w) < 0.5:
+                motor.off(brake=True)
+            else:
+                motor.on(SpeedDPS(w), brake=True, block=False)
+        self.moving = abs(w1) >= 0.5 or abs(w2) >= 0.5
+
+    def stopMotors(self):
+        self.motor_base.off(brake=True)
+        self.motor_joint.off(brake=True)
+        self.moving = False
+
+    def sendPositions(self):
+        self.s.send("P,{:.2f},{:.2f}".format(self.motor_base.position, self.motor_joint.position).encode("UTF-8"))
 
     def moveMotors(self, d_theta1, d_theta2):
        
@@ -113,12 +139,26 @@ client = Client(host, port)
 while True:
     data = client.pollData()
 
-    if data == "EXIT":
+    if data is None:                       # laptop went quiet: don't leave the arm running
+        if client.moving:
+            print("No command for {} s - stopping motors".format(WATCHDOG_S))
+            client.stopMotors()
+        continue
+
+    if data == "" or data == "EXIT":       # "" = connection closed
         print("Received EXIT signal. Stopping client.")
+        client.stopMotors()
         break
 
     try:
-        # Parse "d_theta1,d_theta2" string from server
+        if data.startswith("V,"):
+            # Speed command "V,w1,w2" (deg/s): keep running at these speeds, reply with motor positions
+            _, w1, w2 = data.split(",")
+            client.setSpeeds(float(w1), float(w2))
+            client.sendPositions()
+            continue
+
+        # Relative move "d_theta1,d_theta2" (degrees): used for the Jacobian probes
         angles = data.split(",")
         d_theta1 = float(angles[0])
         d_theta2 = float(angles[1])
@@ -131,4 +171,5 @@ while True:
 
     except Exception as e:
         print("Error processing movement command:", e)
+        client.stopMotors()
         client.sendDone()
