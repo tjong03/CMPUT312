@@ -15,7 +15,7 @@ vl = 'V Low'
 vh = 'V High'
 
 # set up for video capture on camera 0
-cap = cv.VideoCapture(0)
+cap = cv.VideoCapture(1)
 # if using firewire camera
 # cap = cv.VideoCapture(0, cv.CAP_DC1394) # firewire camera 
 0

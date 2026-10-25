@@ -24,12 +24,12 @@ blueLowMask = (100, 150, 0)
 blueHighMask = (140, 255, 255)
 
 #If the ball is orange
-orangeLowMask = (5, 50, 50)
-orangeHighMask = (20, 255, 255)
+orangeLowMask = (5, 110, 170)
+orangeHighMask = (50, 255, 255)
 
 #If the ball is green
-greenLowMask= (28, 62, 42)
-greenHighMask= (62, 184, 177)
+greenLowMask= (35, 135, 0)
+greenHighMask= (80, 255, 255)
 ########################################
 
 class Tracker:
@@ -66,7 +66,7 @@ class Tracker:
     def TrackerThread(self, pointColor, goalColor):
         print("Tracker Started")
         # Get the camera
-        vc = cv2.VideoCapture(0) # regular camera
+        vc = cv2.VideoCapture(1) # regular camera
         # if using firewire, 
         # vc = cv2.VideoCapture(0, cv2.CAP_DC1394)
         vc.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # don't let old frames queue up (not honoured by every driver)

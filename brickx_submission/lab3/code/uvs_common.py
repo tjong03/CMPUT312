@@ -115,7 +115,7 @@ def broyden_update(J, dq, dy, alpha=ALPHA):
 def connect(port=9999):
     """Start the camera tracker, wait for the EV3 client, return (tracker, server, queue)."""
     print("Initializing Camera Tracker...")
-    tracker = Tracker('g', 'r')   # 'g' = end effector sticker, 'r' = target
+    tracker = Tracker('g', 'o')   # 'g' = end effector sticker, 'r' = target
     time.sleep(2)
     print("Waiting for EV3 client to connect on port", port)
     server = Server("::", port)   # '::' accepts IPv6 connections from USB tethering (fe80::...)
