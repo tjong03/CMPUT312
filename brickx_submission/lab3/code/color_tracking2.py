@@ -16,8 +16,8 @@ import collections
 
 #####HSV Colour Ranges#################
 #If the ball is red (0-10) or (170-180)
-redLowMask = (0, 100, 80)
-redHighMask = (10, 255, 255)
+redLowMask = (0, 72, 107)
+redHighMask = (50, 227, 158)
 
 #If the ball is blue
 blueLowMask = (100, 150, 0)
@@ -28,8 +28,8 @@ orangeLowMask = (5, 50, 50)
 orangeHighMask = (20, 255, 255)
 
 #If the ball is green
-greenLowMask= (58, 65, 45)
-greenHighMask= (76, 149, 124)
+greenLowMask= (25, 54, 58)
+greenHighMask= (150, 181, 130)
 ########################################
 
 class Tracker:
@@ -69,6 +69,9 @@ class Tracker:
         # if using firewire, 
         # vc = cv2.VideoCapture(0, cv2.CAP_DC1394)
         vc.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # don't let old frames queue up (not honoured by every driver)
+        #vc.set(cv2.CAP_PROP_AUTO_EXPOSURE, 0.25) # or turn off auto depending on backend
+        #vc.set(cv2.CAP_EXPOSURE, -6)             # set a fixed exposure value
+        #vc.set(cv2.CAP_AUTO_WB, 0)               # lock white balance
         if vc.isOpened(): # try to get the first frame
             rval, frame = vc.read()
         else:

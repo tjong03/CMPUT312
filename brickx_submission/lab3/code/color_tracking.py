@@ -10,9 +10,8 @@ import threading
 import time
 
 #####HSV Colour Ranges#################
-#If the ball is red (0-10) or (170-180)
-redLowMask = (0, 100, 80)
-redHighMask = (10, 255, 255)
+redLowMask = (0, 72, 107)
+redHighMask = (16, 227, 158)
 
 #If the ball is blue
 blueLowMask = (100, 150, 0)
@@ -23,8 +22,8 @@ orangeLowMask = (5, 50, 50)
 orangeHighMask = (20, 255, 255)
 
 #If the ball is green
-greenLowMask= (58, 65, 45)
-greenHighMask= (76, 149, 124)
+greenLowMask= (25, 54, 58)
+greenHighMask= (100, 181, 130)
 ########################################
 
 class Tracker:

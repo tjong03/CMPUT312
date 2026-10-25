@@ -11,7 +11,7 @@ import sys
 import time
 from queue import Queue
 from server import Server
-from color_tracking import Tracker
+from color_tracking2 import Tracker
 
 # ------------------------------------------------------------------
 # Tunables
