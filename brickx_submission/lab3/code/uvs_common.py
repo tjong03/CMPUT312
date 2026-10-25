@@ -3,7 +3,7 @@ import math
 import time
 from queue import Queue
 from server import Server
-from color_tracking import Tracker
+from color_tracking2 import Tracker
 
 # variables)
 CAM_LATENCY = 0.30   # s: wait this long after the motors stop before trusting the image

@@ -2,8 +2,6 @@
 # RUN ON LAPTOP (Python 3.6).   Usage:  python3 part2_track.py     (Ctrl-C to stop)
 #
 # Track mode: the target is re-measured every iteration and the arm follows it continuously.
-#   * target (red) hidden          -> keep driving toward its LAST KNOWN position
-#   * end effector (green) hidden  -> stop moving and wait until it is visible again
 import time
 
 import uvs_common as C
