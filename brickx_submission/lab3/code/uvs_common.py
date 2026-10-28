@@ -1,7 +1,7 @@
-# Shared pieces for part2_trial.py and part2_track.py (laptop, Python 3.6, pure-python 2x2 linear algebra).
+# Shared pieces for part2.5_trial.py and part2.6_track.py
 #
-# Motion model: CONTINUOUS VELOCITY CONTROL. The brick keeps the motors running at the joint speeds we send
-# (deg/s) and we update them ~10x per second from the latest image error:
+# Motion model: CONTINUOUS VELOCITY CONTROL. The brick keeps the motors running at the joint speeds send
+# (deg/s) and update them from the latest image error:
 #       qdot = GAIN * J+ * e          (e = goal - end effector, in pixels)
 # so the arm slows down smoothly as the error shrinks. Commanded speed is capped (MAX_SPEED) and its change per
 # second is limited (MAX_ACCEL), so there are no jerky start/stop steps.
@@ -12,35 +12,31 @@ from queue import Queue
 from server import Server
 from color_tracking2 import Tracker
 
-# Sticker colours: letters understood by color_tracking.Tracker ('r' red, 'o' orange, 'g' green, 'b' blue)
+# Sticker colours: for color_tracking.Tracker ('r' red, 'o' orange, 'g' green, 'b' blue)
 EE_COLOR   = 'g'   # end effector
 GOAL_COLOR = 'o'   # target
 
-# ------------------------------------------------------------------
-# Tunables
-# ------------------------------------------------------------------
-CAM_LATENCY = 0.30   # s: after the arm stops, wait this long before trusting the image (safe upper bound)
-CAM_DELAY   = 0.20   # s: default camera+processing delay; estimate_jacobian() measures the real one
-OBS_TIMEOUT = 1.5    # s: how long to wait for fresh detections before calling a dot "not visible"
+# Variables
+CAM_LATENCY = 0.30   # s: after the arm stops, wait this long before trusting the image
+CAM_DELAY   = 0.20   # s: cam+processing delay
+OBS_TIMEOUT = 1.5    # s: wait before calling a dot "not visible"
 
-GAIN      = 1.5      # 1/s: error time-constant ~ 1/GAIN. Keep GAIN * (total loop delay) well under 1.
-MAX_SPEED = 30.0     # deg/s: cap on the LARGER joint speed (direction is preserved)
-MIN_SPEED = 4.0      # deg/s: below this the motors stall on friction, so near the goal we keep at least this
-MAX_ACCEL = 60.0     # deg/s^2: limit on how fast the commanded speed may change (smooth start and stop)
+GAIN      = 1.5      # 1/s: error time-constant ~ 1/GAIN. GAIN * (total loop delay) <1
+MAX_SPEED = 30.0     # deg/s: cap on m1 joint speed
+MIN_SPEED = 4.0      # deg/s: speed to prevent motor stall
+MAX_ACCEL = 60.0     # deg/s^2: slew rate
 CTRL_DT   = 0.10     # s between speed commands
 
-STOP_PX = 10.0       # image error (px) below which the target counts as "reached"
-HYST    = 1.5        # once reached, don't move again until error exceeds HYST * STOP_PX
+STOP_PX = 10.0       #  error tolerance
+HYST    = 1.5        # restart threshold = STOP_PX * HYST (hysteresis to prevent oscillation)
 
-ALPHA       = 0.3    # Broyden update strength (0 = frozen Jacobian, 1 = full secant update)
-DAMPING     = 0.05   # damped-least-squares damping, relative to J's typical singular value
-MIN_DQ      = 1.0    # deg: Broyden ignores steps smaller than this (image motion is buried in noise)
-LEARN_DQ    = 2.0    # deg: the arm must have moved this far since the last update before we learn again
+ALPHA       = 0.3    # Broyden update strength
+DAMPING     = 0.05   # damped-least-squares damping
+MIN_DQ      = 1.0    # deg: Broyden ignores steps smaller than this
+LEARN_DQ    = 2.0    # deg: Broyden update only after this much motion since the last update
 DELTA_THETA = 8.0    # deg: probe size for the initial Jacobian
 
-# ------------------------------------------------------------------
-# Small linear-algebra helpers
-# ------------------------------------------------------------------
+# helpers
 
 def matrix_transpose(A):
     return [list(row) for row in zip(*A)]
@@ -86,10 +82,6 @@ def matrix_inverse_2x2(A):
 def damped_pinv(J, rel_damping=DAMPING):
     """
     Damped least-squares inverse:  J^T (J J^T + lambda^2 I)^-1
-    Equals J^-1 when J is well conditioned, but its gain stays bounded as J becomes
-    singular (arm nearly stretched out / folded, or a bad Broyden update), where a plain
-    inverse would command huge joint speeds. lambda is scaled to J's own size because
-    J is in px/deg and its magnitude depends on the camera placement.
     """
     JT = matrix_transpose(J)
     JJT = matrix_multiply(J, JT)
@@ -113,16 +105,14 @@ def broyden_update(J, dq, dy, alpha=ALPHA):
     return matrix_add(J, scalar_multiply(alpha / dq_T_dq, matrix_multiply(resid, dq_T)))
 
 
-# ------------------------------------------------------------------
 # Brick link
-# ------------------------------------------------------------------
 
 class Arm:
     """
     Talks to client.py on the brick.
       move(d1, d2)   blocking relative move in degrees (used for the Jacobian probes)
       drive(w1, w2)  set joint speeds in deg/s; the brick keeps running at them and replies with its motor
-                     positions, which we log with a timestamp so images can be matched to joint angles.
+                     positions, loged with timestamps.
     """
     def __init__(self, server, queue):
         self.server = server
@@ -130,7 +120,7 @@ class Arm:
         self.hist = collections.deque(maxlen=600)    # (time, q1, q2) from the brick's replies
 
     def move(self, d1, d2):
-        """Send a relative joint move, block until the brick says DONE, return the time it finished."""
+        """Send relative joint move, block until the brick says DONE, return the time it finished."""
         self.server.sendAngles(d1, d2, self.queue)
         self.queue.get()
         return time.time()
@@ -148,7 +138,7 @@ class Arm:
         return q
 
     def q_at(self, t):
-        """Joint angles (motor degrees) at time t, interpolated from the brick's position reports."""
+        """Joint angles (motor degrees) at time t, from the brick's position reports."""
         h = self.hist
         if not h:
             return None
@@ -185,13 +175,11 @@ def connect(port=9999):
     return tracker, Arm(server, Queue())
 
 
-# ------------------------------------------------------------------
-# Camera helpers
-# ------------------------------------------------------------------
+# Cam helpers
 
 def latest(tracker, which, n=3, max_age=0.8, since=0.0):
     """
-    Median position of the n newest detections of 'point' or 'goal' (none older than max_age s, all after
+    Median position of the n newest detections of 'point' or 'goal' (no older than max_age s, all after
     `since`) and their mean timestamp: ((u, v), t). None if the dot is not currently visible.
     """
     now = time.time()
@@ -205,7 +193,7 @@ def latest(tracker, which, n=3, max_age=0.8, since=0.0):
 
 
 def acquire_point(tracker, since=None, timeout=None):
-    """Fresh end-effector position. Keeps looking until visible (timeout=None) or returns None after `timeout` s."""
+    """Fresh end-effector position."""
     t0 = time.time()
     if since is None:
         since = t0
@@ -228,12 +216,10 @@ def acquire_goal(tracker):
         print("Target dot not visible - place the target in view...")
 
 
-# ------------------------------------------------------------------
 # Part 2.1: initial Jacobian (+ camera delay)
-# ------------------------------------------------------------------
 
 def first_change(tracker, p0, since, thresh=6.0):
-    """Time of the first detection after `since` that is > thresh px from p0 (two in a row), else None."""
+    """Time of the first detection after `since`"""
     with tracker.lock:
         pts = [(t, u, v) for (t, u, v) in tracker.hist['point'] if t > since]
     for a, b in zip(pts, pts[1:]):
@@ -248,10 +234,6 @@ def estimate_jacobian(tracker, arm, delta=DELTA_THETA):
     Columns of J are the image-plane velocity of the end effector per degree of each motor:
         J = [[du/dtheta1, du/dtheta2],
              [dv/dtheta1, dv/dtheta2]]      (px / deg)
-    Each joint is probed alone with a finite difference; the baseline is re-measured after
-    each probe returns so gear backlash doesn't leak into the next column.
-    The same probes also time how long the camera takes to show the motion (the loop's delay).
-    Returns (J, camera_delay_s). If the dot is hidden at any point the arm waits (it never raises).
     """
     print("Estimating initial Image Jacobian...")
     p0 = acquire_point(tracker)
@@ -263,7 +245,7 @@ def estimate_jacobian(tracker, arm, delta=DELTA_THETA):
         t = arm.move(d[0], d[1])
         tc = first_change(tracker, p0, t_cmd)
         if tc is not None:
-            delays.append(tc - t_cmd - 0.04)          # 0.04 s ~ how long the probe move itself takes
+            delays.append(tc - t_cmd - 0.04)          # 0.04 s ~ how long the probe move takes
         p1 = acquire_point(tracker, since=t + CAM_LATENCY)
         cols.append(((p1[0] - p0[0]) / delta, (p1[1] - p0[1]) / delta))
 
@@ -285,9 +267,7 @@ def estimate_jacobian(tracker, arm, delta=DELTA_THETA):
     return J, delay
 
 
-# ------------------------------------------------------------------
-# Parts 2.2 - 2.5: velocity controller
-# ------------------------------------------------------------------
+# Parts 2.2 - 2.5: v cntrl
 
 class Controller:
     """Turns image error into smooth joint-speed commands and keeps the Jacobian up to date (Broyden)."""
@@ -297,11 +277,11 @@ class Controller:
         self.w = [0.0, 0.0]          # joint speeds currently commanded (deg/s)
         self.t_cmd = time.time()
         self.anchor = None           # (q, p) at the last Jacobian update
-        self.stopped_at = None       # when we last commanded zero speed (None while moving)
+        self.stopped_at = None       # last commanded zero speed (None while moving)
         self._said = {}
 
     def say(self, msg, every=1.0):
-        """print() at most once per `every` seconds for messages starting the same way (the loop runs at 10 Hz)."""
+        """print() at most once per `every` seconds for messages starting the same way"""
         now = time.time()
         key = msg[:14]
         if now - self._said.get(key, -1e9) >= every:
@@ -309,7 +289,7 @@ class Controller:
             print(msg)
 
     def hold(self):
-        """Stop the motors (and keep telling the brick so its watchdog stays happy)."""
+        """Stop the motors (and keep telling the brick)."""
         self.w = [0.0, 0.0]
         self.arm.drive(0.0, 0.0)
         self.t_cmd = time.time()
@@ -320,7 +300,7 @@ class Controller:
         """
         One control cycle (2.4 + 2.5): desired joint speed qdot = GAIN * J+ * e, direction-preserving speed cap,
         then slew-limited so the commanded speed ramps instead of jumping. stop=True aims for zero speed instead
-        (a smooth stop). Returns False if J is degenerate.
+        (a smooth stop).
         """
         Jp = damped_pinv(self.J)
         if Jp is None:
@@ -336,7 +316,7 @@ class Controller:
             d = [x * MIN_SPEED / m for x in d]
 
         now = time.time()
-        dt = min(max(now - self.t_cmd, 0.02), 2 * CTRL_DT)   # capped: a stale t_cmd must not allow a big jump
+        dt = min(max(now - self.t_cmd, 0.02), 2 * CTRL_DT)   # capped
         delta = [d[0] - self.w[0], d[1] - self.w[1]]
         n = max(abs(delta[0]), abs(delta[1]))
         lim = MAX_ACCEL * dt
@@ -353,7 +333,7 @@ class Controller:
         return True
 
     def ramp_down(self):
-        """Smooth stop: ramp the commanded speed to zero at MAX_ACCEL, then hold. (hold() alone stops at once.)"""
+        """Smooth stop: ramp the commanded speed to zero at MAX_ACCEL"""
         while abs(self.w[0]) > 0.5 or abs(self.w[1]) > 0.5:
             self.steer([[0.0], [0.0]], stop=True)
             time.sleep(CTRL_DT)
@@ -361,8 +341,8 @@ class Controller:
 
     def learn(self, p, t_img):
         """
-        Part 2.3 Broyden update, matching the image taken at t_img with the joint angles the arm had when that
-        image was captured (t_img - camera delay). Only updates after the arm has moved LEARN_DQ degrees.
+        Part 2.3 Broyden update: update the Jacobian estimate from the latest end-effector motion and image motion.
+        p = latest end-effector position (px), t_img = timestamp of the image.
         """
         q = self.arm.q_at(t_img - self.delay)
         if q is None:

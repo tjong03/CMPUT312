@@ -5,7 +5,7 @@ import subprocess
 import time
 from ev3dev2.motor import LargeMotor, OUTPUT_A, OUTPUT_C, SpeedPercent, SpeedDPS
 
-MAX_DPS    = 90.0   # hard cap on commanded joint speed (deg/s), whatever the laptop asks for
+MAX_DPS    = 90.0   # hard cap on commanded joint speed
 WATCHDOG_S = 0.8    # if no command arrives for this long while moving, stop the motors
 
 def parse_neighbours(text):
@@ -19,7 +19,7 @@ def parse_neighbours(text):
 
 
 def candidate_interfaces():
-    """Every non-loopback interface, USB links first. The brick's USB link has shown up as usb0, usb1 and tether."""
+    """Every non-loopback interface, USB links first."""
     names = [n for _, n in socket.if_nameindex() if n != "lo"]
     names.sort(key=lambda n: (0 if n.startswith("usb") else 1 if n == "tether" else 2, n))
     return names
@@ -27,7 +27,7 @@ def candidate_interfaces():
 
 def discover_hosts(iface):
     """
-    Find the laptop on the USB link without knowing its address: ping the all-nodes multicast
+    ping the all-nodes multicast
     address so every neighbour answers, then read the neighbour table.
     """
     with open("/dev/null", "w") as devnull:
@@ -51,7 +51,7 @@ class Client:
         print("Setting up client\nAddress: " + host + "\nPort: " + str(port))
         self.s = None
         # Try each USB-related interface until one connects. The configured address goes first,
-        # then any laptop found on that link, because link-local addresses differ per computer.
+        # then any laptop found on that link, because link-local inconsistent.
         for iface in candidate_interfaces():
             try:
                 scope = socket.if_nametoindex(iface)
@@ -79,8 +79,7 @@ class Client:
             if self.s is not None:
                 break
         if self.s is None:
-            raise SystemExit("Could not connect on any interface. Is the laptop script running and port " +
-                             str(port) + " allowed through its firewall?")
+            raise SystemExit("Could not connect on any interface.")
 
         self.motor_base = LargeMotor(OUTPUT_A)
         self.motor_joint = LargeMotor(OUTPUT_C)

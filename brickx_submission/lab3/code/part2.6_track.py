@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-# RUN ON LAPTOP (Python 3.6).   Usage:  python3 part2_track.py     (Ctrl-C to stop)
+# RUN ON LAPTOP  Usage:  python3 part2_track.py     (Ctrl-C to stop)
 #
 # Track mode: the arm follows the target continuously with smooth speed control.
-#   * target (orange) hidden       -> keep driving toward its LAST KNOWN position
+#   * target (orange) hidden       -> keep driving toward its last known position
 #   * end effector (green) hidden  -> stop moving and wait until it is visible again
 import time
 
@@ -25,7 +25,7 @@ def servo_track(tracker, arm, ctl):
 
         r = latest(tracker, 'point')
         if r is None:
-            ctl.hold()                              # end effector hidden: STOP and wait for it
+            ctl.hold()                              # end effector hidden
             ctl.anchor = None
             ctl.say("End-effector dot not visible - holding still...")
             time.sleep(CTRL_DT)
@@ -42,7 +42,7 @@ def servo_track(tracker, arm, ctl):
         e = [[g[0] - p[0]], [g[1] - p[1]]]
         dist = vector_norm(e)
 
-        # --- 2.2 hold still while within tolerance, re-engage when the target moves away (with hysteresis) ---
+        # Part 2.2 hold still while within tolerance, re-engage when the target moves away
         if dist < (STOP_PX * HYST if reached else STOP_PX):
             reached = True
             ctl.steer(e, stop=True)                 # glide to a stop; keeps commanding 0 afterwards

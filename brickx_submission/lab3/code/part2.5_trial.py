@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
-# RUN ON LAPTOP (Python 3.6).   Usage:  python3 part2_trial.py
-#
-# Trial mode: for each trial the target position is measured ONCE (when you press Enter) and latched, the arm glides
-# to that fixed point with continuous speed control, stops, and the result is appended to uvs_trials.csv.
-# Because the target is never re-measured, the arm covering it cannot disturb the trial.
-#
+# RUN ON LAPTOP  Usage:  python3 part2_trial.py
+
 # Lost end-effector dot: the arm stops and waits; after LOST_TIMEOUT s the trial ends.
 import csv
 import os
@@ -43,7 +39,7 @@ def servo_trial(tracker, arm, ctl):
 
         r = latest(tracker, 'point')
         if r is None:
-            # End effector hidden: STOP and wait for it.
+            # End effector tracking lost
             ctl.hold()
             ctl.anchor = None
             if lost_since is None:
@@ -57,15 +53,15 @@ def servo_trial(tracker, arm, ctl):
 
         p, t_img = r
         ctl.learn(p, t_img)
-        e = [[g[0] - p[0]], [g[1] - p[1]]]
+        e = [[g[0] - p[0]], [g[1] - p[1]]] # end effector error vector in pixels
         dist = vector_norm(e)
 
-        # --- 2.2 stopping criterion: stop, let the arm settle, confirm with fresh images ---
+        # Part 2.2 stopping criterion: stop, let the arm settle, confirm with fresh images
         if dist < STOP_PX:
             ctl.ramp_down()
             ps = tracker.measure('point', ctl.stopped_at + CAM_LATENCY, n=SETTLE_N, timeout=OBS_TIMEOUT)
             if ps is None:
-                continue                            # hidden after stopping: the lost-dot branch above handles it
+                continue                            # hidden after stopping
             p = ps
             dist = vector_norm([[g[0] - p[0]], [g[1] - p[1]]])
             if dist < STOP_PX * HYST:

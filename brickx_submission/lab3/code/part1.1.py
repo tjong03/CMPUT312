@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# Usage:  python3 part1.1.py x1 y1 x2 y2     (e.g. python3 part1.1.py 10 10 -10 10)
 import math
 import sys
 import time
@@ -44,7 +43,6 @@ def draw_straight_line_smooth(p1, p2, step_resolution=0.25, max_speed=20.0):
     x1, y1 = p1
     x2, y2 = p2
     
-    # distance and number of steps
     distance = math.hypot(x2 - x1, y2 - y1)
     num_steps = max(1, int(distance / step_resolution))
     
@@ -57,7 +55,7 @@ def draw_straight_line_smooth(p1, p2, step_resolution=0.25, max_speed=20.0):
         y_target = y1 + t * (y2 - y1)
         
         if not is_in_workspace(x_target, y_target):
-            print("ABORTED: Point ({:.2f}, {:.2f}) is outside the workspace".format(x_target, y_target))
+            print("ABORTED: ({:.2f}, {:.2f}) outside the workspace".format(x_target, y_target))
             return False
             
         a1, a2 = inverse_kinematics(L1, L2, x_target, y_target)
@@ -68,7 +66,7 @@ def draw_straight_line_smooth(p1, p2, step_resolution=0.25, max_speed=20.0):
     print("Distance: {:.2f} | Steps: {} | Max Speed: {} | Tracking path...".format(distance, num_steps, max_speed))
 
     Kp = 1.5  
-    TOLERANCE = 4.0  
+    TOLERANCE = 4.0  # Error tolerance in degrees for both motors for stopping the loop
     
     last_speed1 = 0.0
     last_speed2 = 0.0
@@ -99,12 +97,14 @@ def draw_straight_line_smooth(p1, p2, step_resolution=0.25, max_speed=20.0):
             
     m1.off(brake=True)
     m2.off(brake=True)
-    
+
+    # ensure end at the exact final position
     final_a1, final_a2 = inverse_kinematics(L1, L2, p2[0], p2[1])
     move_to_start(final_a1, final_a2)
     
     return True
 
+# Deprecated: This function is no longer used due to issues with ssh terminal to brick connection, but kept for reference.
 def parse_args(argv):
     """Usage: part1.1.py x1 y1 x2 y2  ->  ([x1, y1], [x2, y2]), or None (after printing why) if invalid."""
     usage = "Usage: python3 part1.1.py x1 y1 x2 y2   (e.g. python3 part1.1.py 10 10 -10 10)"
@@ -124,7 +124,8 @@ def parse_args(argv):
     return [x1, y1], [x2, y2]
 
 def main():
-    points = parse_args(sys.argv)
+    #* CHOOSE POINTS TO DRAW HERE
+    points = [[10, 10], [-10, 10]] 
     if points is None:
         return
     start_point, end_point = points
@@ -138,8 +139,8 @@ def main():
     m2.reset()
     
     print("Checking start position...")
-    if not is_in_workspace(start_point[0], start_point[1]):
-        print("Start point is out of bounds. Exiting.")
+    if not is_in_workspace(start_point[0], start_point[1]) or not is_in_workspace(end_point[0], end_point[1]):
+        print("One or both points are out of bounds. Exiting.")
         return
 
     print("Moving end-effector to start position...")
