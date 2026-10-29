@@ -7,6 +7,7 @@
 #   2. measure() returns the median of the newest detections taken AFTER a given time, so the
 #      controller can wait out camera latency instead of reading a stale position.
 #   3. Camera buffer set to 1 frame (less queued, outdated video) and a failed read ends the thread cleanly.
+#   4. Gaussian blue values set to 5 since smaller stickers are blurred out. 
 
 import cv2
 import numpy as np
@@ -69,7 +70,7 @@ class Tracker:
         vc = cv2.VideoCapture(1) # regular camera
         # if using firewire, 
         # vc = cv2.VideoCapture(0, cv2.CAP_DC1394)
-        vc.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # don't let old frames queue up (not honoured by every driver)
+        vc.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # don't let old frames queue up 
         if vc.isOpened(): # try to get the first frame
             rval, frame = vc.read()
         else:
