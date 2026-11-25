@@ -40,6 +40,7 @@
 
 #include "chai3d.h"
 #include <GLFW/glfw3.h>
+#include "cMoteusArmDevice.h"
 
 #include <algorithm>
 #include <atomic>
@@ -73,10 +74,10 @@ const double TOOL_RADIUS = 0.015;
 const double GRAVITY = 9.81;
 // Conservative starting stiffness. Increase only after testing the device and
 // confirming its force/torque limits and workspace scaling.
-const double INITIAL_HAPTIC_STIFFNESS = 400.0;
+const double INITIAL_HAPTIC_STIFFNESS = 50.0;
 // Keep native CHAI3D device input disabled while testing the keyboard controls.
 // Set this to true later when you want to use a supported CHAI3D haptic device.
-const bool USE_NATIVE_HAPTIC_DEVICE = false;
+const bool USE_NATIVE_HAPTIC_DEVICE = true;
 
 //------------------------------------------------------------------------------
 // SCENE OBJECTS
@@ -237,6 +238,8 @@ int main(int argc, char* argv[])
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
     glfwWindowHint(GLFW_STEREO, (stereoMode == C_STEREO_ACTIVE) ? GL_TRUE : GL_FALSE);
 
+
+
     window = glfwCreateWindow(windowW, windowH, "CHAI3D - Haptic Scene", nullptr, nullptr);
     if (!window)
     {
@@ -296,18 +299,18 @@ int main(int argc, char* argv[])
     // HAPTIC DEVICE (OPTIONAL FOR INITIAL SCENE TESTING)
     //-------------------------------------------------------------------------
 
-    handler = new cHapticDeviceHandler();
-    handler->getDevice(hapticDevice, 0);
+    auto moteusArm = std::make_shared<cMoteusArmDevice>();
+    // Start with dry-run enabled on your very first test (0 Nm torque) to verify FK!
+    // moteusArm->setDryRunMode(true);
+    hapticDevice = moteusArm;
 
     if (hapticDevice && USE_NATIVE_HAPTIC_DEVICE)
     {
-        cout << "Haptic device detected. Using CHAI3D cToolCursor." << endl;
-        hapticDevice->setEnableGripperUserSwitch(true);
-
+        cout << "Connecting to Moteus 3-DOF Arm via cToolCursor." << endl;
         tool = new cToolCursor(world);
         world->addChild(tool);
         tool->setHapticDevice(hapticDevice);
-        tool->setWorkspaceRadius(1.0);
+        tool->setWorkspaceRadius(0.60); // Scales physical 0.25 m radius across your 1.14 m table
         tool->setRadius(TOOL_RADIUS);
         tool->setShowContactPoints(true, false);
         tool->enableDynamicObjects(true);
