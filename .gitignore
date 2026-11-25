@@ -1,0 +1,33 @@
+# CHAI3D Engine
+chai3d*/
+*/chai3d/
+
+# Visual Studio & C++ Build Artifacts
+.vs/
+build/
+x64/
+x86/
+Debug/
+Release/
+*.user
+*.suo
+*.vcxproj.user
+*.obj
+*.pdb
+*.ilk
+*.ipch
+*.tlog
+*.log
+*.exe
+*.dll
+*.lib
+
+# Python Scripts
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS Files
+Thumbs.db
+.DS_Store
