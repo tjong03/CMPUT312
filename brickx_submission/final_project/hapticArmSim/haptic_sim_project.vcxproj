@@ -19,7 +19,12 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="cMoteusArmDevice.cpp" />
     <ClCompile Include="main.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="cMoteusArmDevice.h" />
+    <ClInclude Include="Win32Fdcanusb.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <ProjectName>haptic_sim_project</ProjectName>

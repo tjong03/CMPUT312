@@ -1,19 +1,29 @@
 #pragma once
 
 #include "chai3d.h"
-#include "mjbots\moteus\lib\cpp\mjbots\moteus\moteus.h"
+
+#ifdef _MSC_VER
+#ifndef __ORDER_LITTLE_ENDIAN__
+#define __ORDER_LITTLE_ENDIAN__ 1234
+#endif
+#ifndef __BYTE_ORDER__
+#define __BYTE_ORDER__ __ORDER_LITTLE_ENDIAN__
+#endif
+#endif
+
+#include "mjbots/moteus/lib/cpp/mjbots/moteus/moteus_protocol.h"
+#include "Win32Fdcanusb.h"
 
 #include <array>
-#include <memory>
-#include <mutex>
+#include <string>
+#include <vector>
 
 class cMoteusArmDevice : public chai3d::cGenericHapticDevice
 {
 public:
-    cMoteusArmDevice(unsigned int a_deviceNumber = 0);
+    cMoteusArmDevice(unsigned int a_deviceNumber = 0, const std::string& a_comPort = "COM3");
     ~cMoteusArmDevice() override;
 
-    // CHAI3D cGenericHapticDevice interface
     bool open() override;
     bool close() override;
     bool calibrate(bool a_forceCalibration = false) override;
@@ -24,45 +34,77 @@ public:
         const chai3d::cVector3d& a_torque,
         double a_gripperForce) override;
 
-    // Safety toggle: when true, arm outputs 0 Nm so you can verify FK safely
     void setDryRunMode(bool a_enabled) { m_dryRun = a_enabled; }
 
 private:
-    // Kinematics matching motor_test.py and torque_to_force_math.py
-    // Joint order internally: [0]=shoulder (theta1), [1]=elbow (theta2), [2]=base (theta3)
-    static constexpr double L1 = 0.200; // metres
-    static constexpr double L2 = 0.180; // metres
+    // Arm geometry [metres]
+    static constexpr double H_BASE = 0.150; // Height of coaxial motors 2 & 3 above motor 1
+    static constexpr double L1 = 0.180; // Lower link length (connected to motors 2 & 3)
+    static constexpr double L2 = 0.200; // Upper link length (reconnecting at top joint)
+    // Perpendicular offset from top joint along +e_t (flip to -0.065 if protruding opposite side)
+    static constexpr double L_EE = 0.065;
+
+    // Joint ordering: [0] = Motor 1 (Base), [1] = Motor 2, [2] = Motor 3
     static constexpr std::array<double, 3> GEAR_RATIOS = { 1.0, 1.0, 1.0 };
-    static constexpr std::array<double, 3> DIRECTIONS = { 1.0, -1.0, 1.0 };
 
-    // Motor IDs on the CAN-FD bus: ID 1 = Base, ID 2 = Shoulder, ID 3 = Elbow
-    static constexpr int ID_BASE = 1;
-    static constexpr int ID_SHOULDER = 2;
-    static constexpr int ID_ELBOW = 3;
+    // Motors 2 & 3 are mounted back-to-back, so their positive shaft directions are opposite
+    static constexpr std::array<double, 3> DIRECTIONS = { 1.0, 1.0, -1.0 };
 
-    // Conservative initial torque limits (N*m) — raise only after sign verification
-    static constexpr double MAX_ARM_TORQUE_NM = 0.30;
-    static constexpr double MAX_BASE_TORQUE_NM = 0.40;
+    // Indexed by CAN ID (1, 2, 3); index 0 is unused.
+    std::array<bool, 4> m_needsStopReset = { false, false, false, false };
 
-    // Offset subtracted from raw FK position so the middle of your arm's physical
-    // reach maps to (0, 0, 0) in CHAI3D. Adjust after your first dry run.
-    chai3d::cVector3d m_workspaceOriginOffset = chai3d::cVector3d(0.22, 0.0, 0.0);
+    std::array<double, 3> m_jointVelRadPerSec = { 0.0, 0.0, 0.0 };
 
-    // Moteus transport & controllers
-    std::shared_ptr<mjbots::moteus::Transport> m_transport;
-    std::unique_ptr<mjbots::moteus::Controller> m_baseController;
-    std::unique_ptr<mjbots::moteus::Controller> m_shoulderController;
-    std::unique_ptr<mjbots::moteus::Controller> m_elbowController;
+    std::array<double, 3> computeGravityAndDampingTorques(
+        const std::array<double, 3>& a_theta,
+        const std::array<double, 3>& a_vel) const;
 
-    // Cached state updated each CAN-FD cycle
-    std::array<double, 3> m_jointAnglesRad = { 0.0, 0.0, 0.0 }; // [theta1, theta2, theta3]
+    // Geometric angle [rad] of each joint when its moteus encoder reads 0.0 revolutions.
+    // Default assumes at encoder=0: Base faces +X (0), Motor 2 link points +r (0), Motor 3 link points -r (pi).
+    static constexpr std::array<double, 3> ZERO_OFFSETS_RAD = {
+        0.0,
+        0.0,
+        3.14159265358979323846
+    };
+
+    // Motor IDs on CAN-FD bus
+    static constexpr uint8_t ID_BASE = 1;
+    static constexpr uint8_t ID_MOTOR2 = 2;
+    static constexpr uint8_t ID_MOTOR3 = 3;
+
+    // Conservative torque limits [N*m]
+    static constexpr double MAX_BASE_TORQUE_NM = 0.50;
+    static constexpr double MAX_ARM_TORQUE_NM = 0.60;
+
+    // Gravity compensation parameters 
+    // Example starting values for ~50g links and ~100g end-effector:
+    static constexpr double GRAV_K_LOW = 0.08;  // [N*m]  ~ 0.5 * 9.81 * L1 * (m1 + m2)
+    static constexpr double GRAV_W_APEX = 1.40;  // [N]    ~ 9.81 * (m2 + m_ee)
+
+    // Light joint damping [N*m*s/rad] to stop slow drift when released
+    static constexpr std::array<double, 3> JOINT_DAMPING = { 0.015, 0.020, 0.020 };
+
+    std::string m_comPort;
+    Win32Fdcanusb m_bus;
+
+    mjbots::moteus::PositionMode::Format m_posFormat;
+    mjbots::moteus::Query::Format m_queryFormat;
+
+    // Workspace center subtracted from raw FK so the arm's neutral pose maps to (0, 0, 0) in CHAI3D
+    chai3d::cVector3d m_workspaceOriginOffset = chai3d::cVector3d(0.0, L_EE, 0.30);
+
+    // [0] = theta1 (base), [1] = theta2 (motor 2), [2] = theta3 (motor 3)
+    std::array<double, 3> m_jointAnglesRad = ZERO_OFFSETS_RAD;
     chai3d::cVector3d m_lastPosition = chai3d::cVector3d(0.0, 0.0, 0.0);
     bool m_dryRun = false;
 
-    // Helpers
+    Win32CanFrame makeStopFrame(uint8_t a_id) const;
+    Win32CanFrame makeQueryFrame(uint8_t a_id) const;
+    Win32CanFrame makeTorqueFrame(uint8_t a_id, double a_torqueNm, double a_maxTorqueNm) const;
+
     chai3d::cVector3d computeForwardKinematics(const std::array<double, 3>& a_theta) const;
     std::array<double, 3> computeMotorTorques(const std::array<double, 3>& a_theta,
         const chai3d::cVector3d& a_force) const;
-    void parseRepliesAndUpdateState(const std::vector<mjbots::moteus::CanFdFrame>& a_replies);
+    void parseRepliesAndUpdateState(const std::vector<Win32CanFrame>& a_replies);
     static double clampVal(double a_val, double a_low, double a_high);
 };

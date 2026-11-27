@@ -300,8 +300,8 @@ int main(int argc, char* argv[])
     //-------------------------------------------------------------------------
 
     auto moteusArm = std::make_shared<cMoteusArmDevice>();
-    // Start with dry-run enabled on your very first test (0 Nm torque) to verify FK!
-    // moteusArm->setDryRunMode(true);
+    // Start with dry-run enabled (0 Nm torque) to verify FK
+    moteusArm->setDryRunMode(false);
     hapticDevice = moteusArm;
 
     if (hapticDevice && USE_NATIVE_HAPTIC_DEVICE)
