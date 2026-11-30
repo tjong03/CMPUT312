@@ -465,10 +465,10 @@ void createSceneObjects(double a_toolRadius)
         else { patch->m_material->setColorf(0.42f, 0.62f, 0.90f); }
 
         patch->m_material->setStiffness(INITIAL_HAPTIC_STIFFNESS);
-        patch->m_material->setUseHapticFriction(true);
+        //patch->m_material->setUseHapticFriction(true);
         patch->m_material->setStaticFriction(staticFriction[i]);
         patch->m_material->setDynamicFriction(dynamicFriction[i]);
-        patch->createEffectStickSlip();
+        //patch->createEffectStickSlip();
         patch->m_material->setStickSlipForceMax(stickSlipForce[i]);
         patch->m_material->setStickSlipStiffness(stickSlipStiffness[i]);
 

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <iostream>
 #include <limits>
+#include <chrono>
 
 using namespace chai3d;
 using namespace mjbots;
@@ -43,6 +44,7 @@ cMoteusArmDevice::cMoteusArmDevice(unsigned int a_deviceNumber, const std::strin
     m_posFormat.kp_scale = moteus::kFloat;
     m_posFormat.kd_scale = moteus::kFloat;
     m_posFormat.maximum_torque = moteus::kFloat;
+    m_posFormat.watchdog_timeout = moteus::kFloat;
 
     m_queryFormat.mode = moteus::kInt8;
     m_queryFormat.position = moteus::kFloat;
@@ -137,36 +139,42 @@ bool cMoteusArmDevice::getUserSwitches(unsigned int& a_userSwitches)
 }
 
 bool cMoteusArmDevice::setForceAndTorqueAndGripperForce(const cVector3d& a_force,
-    const cVector3d& a_torque,
-    double a_gripperForce)
+    const cVector3d& a_torque, double a_gripperForce)
 {
-    (void)a_torque;
-    (void)a_gripperForce;
-    if (!m_deviceReady) return false;
+    // limit force magnitude to what the device can actually render
+    cVector3d F = a_force;
+    const double fmag = F.length();
+    if (fmag > MAX_RENDER_FORCE_N) F *= MAX_RENDER_FORCE_N / fmag;   
 
-    std::array<double, 3> motorTorques = { 0.0, 0.0, 0.0 };
+    // slew-rate limit so the force can't step 0 <-> max in one cycle
+    const cVector3d dF = F - m_prevForce;
+    const double dFmag = dF.length();
+    if (dFmag > MAX_FORCE_STEP_N) F = m_prevForce + dF * (MAX_FORCE_STEP_N / dFmag); // e.g. 0.1 N/cycle
+
+
+    std::array<double, 3> motorTorques = { 0,0,0 };
     if (!m_dryRun)
     {
-        const auto hapticTorques = computeMotorTorques(m_jointAnglesRad, a_force);
-        const auto holdTorques = computeGravityAndDampingTorques(m_jointAnglesRad, m_jointVelRadPerSec);
-        for (size_t i = 0; i < 3; ++i)
-        {
-            motorTorques[i] = hapticTorques[i] + holdTorques[i];
+        const auto h = computeMotorTorques(m_jointAnglesRad, F);
+        const auto g = computeGravityAndDampingTorques(m_jointAnglesRad, m_jointVelRadPerSec);
+        const double maxT[3] = { MAX_BASE_TORQUE_NM, MAX_ARM_TORQUE_NM, MAX_ARM_TORQUE_NM };
+
+        // 3) scale haptic torques uniformly so gravity + haptic fits in every motor
+        double s = 1.0;
+        for (int i = 0; i < 3; ++i) {
+            const double room = std::max(0.0, (h[i] > 0 ? maxT[i] - g[i] : maxT[i] + g[i]));
+            if (std::abs(h[i]) > room) s = std::min(s, room / std::abs(h[i]));
         }
+        for (int i = 0; i < 3; ++i) motorTorques[i] = g[i] + s * h[i];
     }
 
-    const double tauBase = clampVal(motorTorques[0], -MAX_BASE_TORQUE_NM, MAX_BASE_TORQUE_NM);
-    const double tauMotor2 = clampVal(motorTorques[1], -MAX_ARM_TORQUE_NM, MAX_ARM_TORQUE_NM);
-    const double tauMotor3 = clampVal(motorTorques[2], -MAX_ARM_TORQUE_NM, MAX_ARM_TORQUE_NM);
+    if (!m_deviceReady) return false;
 
-    // REMOVE LATER
-    static int dbgCount = 0;
-    if (++dbgCount % 200 == 0) {
-        std::cout << "t2=" << m_jointAnglesRad[1] << " t3=" << m_jointAnglesRad[2]
-            << " z=" << m_lastPosition.z()
-            << " Fz=" << a_force.z()
-            << " tau2=" << tauMotor2 << " tau3=" << tauMotor3 << "\n";
-    }
+    using clk = std::chrono::steady_clock;
+    static auto last = clk::now();
+    const auto t0 = clk::now();
+    const double gapMs = std::chrono::duration<double, std::milli>(t0 - last).count();
+    last = t0;
 
     auto buildFrame = [&](uint8_t a_id, double a_tau, double a_maxTau) -> Win32CanFrame {
         if (a_id < m_needsStopReset.size() && m_needsStopReset[a_id])
@@ -178,16 +186,33 @@ bool cMoteusArmDevice::setForceAndTorqueAndGripperForce(const cVector3d& a_force
     };
 
     std::vector<Win32CanFrame> sendFrames = {
-        buildFrame(ID_BASE,   tauBase,   MAX_BASE_TORQUE_NM),
-        buildFrame(ID_MOTOR2, tauMotor2, MAX_ARM_TORQUE_NM),
-        buildFrame(ID_MOTOR3, tauMotor3, MAX_ARM_TORQUE_NM)
+        buildFrame(ID_MOTOR3, motorTorques[2], MAX_ARM_TORQUE_NM),
+        buildFrame(ID_MOTOR2, motorTorques[1], MAX_ARM_TORQUE_NM),
+        buildFrame(ID_BASE,   motorTorques[0], MAX_BASE_TORQUE_NM)
     };
 
     std::vector<Win32CanFrame> replies;
     m_bus.blockingCycle(sendFrames, &replies);
     parseRepliesAndUpdateState(replies);
 
-    m_prevForce = a_force;
+    const double busMs = std::chrono::duration<double, std::milli>(clk::now() - t0).count();
+    if (gapMs > 20.0 || busMs > 10.0 || replies.size() < 2)
+        std::cerr << "[slow] gap=" << gapMs << " bus=" << busMs << " replies=" << replies.size() << "\n";
+
+    static long cycles = 0, miss[4] = { 0, 0, 0, 0 };
+    ++cycles;
+    for (const auto& f : sendFrames)
+    {
+        if (!f.reply_required) continue;
+        bool got = false;
+        for (const auto& r : replies) if (r.source == f.destination) got = true;
+        if (!got) ++miss[f.destination];
+    }
+    if (cycles % 2000 == 0)
+        std::cerr << "[miss] m1=" << miss[1] << " m2=" << miss[2] << " m3=" << miss[3]
+        << " of " << cycles << "\n";
+
+    m_prevForce = F;
     return true;
 }
 
@@ -224,7 +249,7 @@ Win32CanFrame cMoteusArmDevice::makeTorqueFrame(uint8_t a_id, double a_torqueNm,
     cmd.kd_scale = 0.0;
     cmd.feedforward_torque = a_torqueNm;
     cmd.maximum_torque = a_maxTorqueNm;
-    cmd.watchdog_timeout = 0.5;
+    cmd.watchdog_timeout = 0.25;
 
     moteus::WriteCanData writer(f.data, &f.size);
     moteus::PositionMode::Make(&writer, cmd, m_posFormat);
@@ -314,10 +339,7 @@ void cMoteusArmDevice::parseRepliesAndUpdateState(const std::vector<Win32CanFram
         const auto result = moteus::Query::Parse(frame.data, frame.size);
         const double rev = result.position;
         const double revSec = result.velocity;
-        // REMOVE LATER
-        if (result.fault != 0) {
-            std::cerr << "[FAULT] Motor " << (int)frame.source << " fault=" << (int)result.fault << "\n";
-        }
+   
         // REMOVE LATER
         static int mDbg = 0;
         if (++mDbg % 400 == 0 && (frame.source == ID_MOTOR2 || frame.source == ID_MOTOR3)) {
@@ -329,6 +351,8 @@ void cMoteusArmDevice::parseRepliesAndUpdateState(const std::vector<Win32CanFram
         if (frame.source >= 1 && frame.source < m_needsStopReset.size()) {
             if (result.mode == moteus::Mode::kPositionTimeout ||
                 result.mode == moteus::Mode::kFault) {
+                std::cerr << "[FAULT] Motor " << (int)frame.source << " fault=" << (int)result.fault << "\n";
+
                 m_needsStopReset[frame.source] = true;
             }
         }

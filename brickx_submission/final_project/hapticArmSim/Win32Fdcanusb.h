@@ -11,6 +11,8 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <chrono>
+#include <algorithm>
 
 struct Win32CanFrame
 {
@@ -63,12 +65,14 @@ public:
 
         // Short timeouts so the haptics loop never hangs
         COMMTIMEOUTS timeouts = {};
-        timeouts.ReadIntervalTimeout = 1;
-        timeouts.ReadTotalTimeoutConstant = 5;
-        timeouts.ReadTotalTimeoutMultiplier = 0;
-        timeouts.WriteTotalTimeoutConstant = 5;
+        timeouts.ReadIntervalTimeout = MAXDWORD;
+        timeouts.ReadTotalTimeoutConstant = 2;
+        timeouts.ReadTotalTimeoutMultiplier = MAXDWORD;
+        timeouts.WriteTotalTimeoutConstant = 20;
         timeouts.WriteTotalTimeoutMultiplier = 0;
         SetCommTimeouts(m_handle, &timeouts);
+
+        timeBeginPeriod(1);
 
         PurgeComm(m_handle, PURGE_RXCLEAR | PURGE_TXCLEAR);
         return true;
@@ -80,6 +84,8 @@ public:
         {
             CloseHandle(m_handle);
             m_handle = INVALID_HANDLE_VALUE;
+
+            timeEndPeriod(1);
         }
     }
 
@@ -90,6 +96,10 @@ public:
         std::vector<Win32CanFrame>* a_replies)
     {
         if (m_handle == INVALID_HANDLE_VALUE) return;
+        
+        // resync
+        m_rxPending.clear();
+        PurgeComm(m_handle, PURGE_RXCLEAR);
 
         // 1. Format all CAN-FD frames into fdcanusb ASCII commands
         std::string txBuffer;
@@ -115,41 +125,42 @@ public:
         }
 
         // 2. Write batch to COM port
-        DWORD bytesWritten = 0;
-        WriteFile(m_handle, txBuffer.data(), static_cast<DWORD>(txBuffer.size()), &bytesWritten, nullptr);
+        size_t off = 0;
+        int stalls = 0;
+        while (off < txBuffer.size() && stalls < 10)
+        {
+            DWORD n = 0;
+            if (!WriteFile(m_handle, txBuffer.data() + off,
+                static_cast<DWORD>(txBuffer.size() - off), &n, nullptr)) break;
+            off += n;
+            if (n == 0) ++stalls;
+        }
+        if (off < txBuffer.size()) std::cerr << "[fdcanusb] short write " << off << "/" << txBuffer.size() << "\n";
 
         // 3. Read back "OK" + "rcv <id> <hex> ..." lines
         if (a_replies) a_replies->clear();
-        size_t okCount = 0;
         size_t rcvCount = 0;
-        int emptyReads = 0;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(10);
 
-        while ((okCount < a_send.size() || rcvCount < expectedReplies) && emptyReads < 5)
+        while (rcvCount < expectedReplies && std::chrono::steady_clock::now() < deadline)
         {
             std::string line;
-            if (!readLine(line))
-            {
-                ++emptyReads;
-                continue;
-            }
-            emptyReads = 0;
+            if (!readLine(line)) continue;
 
-            if (line.rfind("OK", 0) == 0)
-            {
-                ++okCount;
-            }
-            else if (line.rfind("rcv ", 0) == 0)
+            if (line.rfind("rcv ", 0) == 0)
             {
                 ++rcvCount;
                 if (a_replies)
                 {
                     Win32CanFrame rx;
-                    if (parseRcvLine(line, rx))
-                    {
-                        a_replies->push_back(rx);
-                    }
+                    if (parseRcvLine(line, rx)) a_replies->push_back(rx);
                 }
             }
+            else if (line.rfind("ERR", 0) == 0)
+            {
+                std::cerr << "[fdcanusb] " << line << "\n";
+            }
+            // "OK" lines are simply ignored
         }
     }
 

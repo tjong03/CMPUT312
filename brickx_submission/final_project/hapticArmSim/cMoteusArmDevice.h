@@ -76,6 +76,10 @@ private:
     static constexpr double MAX_BASE_TORQUE_NM = 0.50;
     static constexpr double MAX_ARM_TORQUE_NM = 0.60;
 
+    static constexpr double MAX_RENDER_FORCE_N = 2.5;
+    static constexpr double MAX_FORCE_STEP_N = 2.5;
+
+
     // Gravity compensation parameters 
     // Example starting values for ~50g links and ~100g end-effector:
     static constexpr double GRAV_K_LOW = 0.08;  // [N*m]  ~ 0.5 * 9.81 * L1 * (m1 + m2)
