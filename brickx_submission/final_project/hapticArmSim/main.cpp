@@ -399,9 +399,17 @@ void createSceneObjects(double a_toolRadius)
 {
     // Visual tabletop. Haptics are provided by the three separate top patches
     // below, rather than by this solid box, so the contact surfaces do not overlap.
+
+    const double tableHalfX = 0.9;            // 0.75 (was 0.57)
+    const double tableHalfY = 0.60;                    // was 0.47
+    const double patchHalfY = tableHalfY - 0.04;       // same 0.04 margin as before
+    const double wallThickness = 0.03;
+    const double wallHeight = 0.64;                    // back was 0.50, sides were 0.24
+    const double roofThickness = 0.04;
+
     cMesh* table = new cMesh();
     world->addChild(table);
-    cCreateBox(table, 1.14, 0.94, 0.04,
+    cCreateBox(table, 2.0 * tableHalfX, 2.0 * tableHalfY, 0.04,
         cVector3d(0.0, 0.0, -0.02), cIdentity3d());
     table->m_material->setGrayGainsboro();
     table->setHapticEnabled(false);
@@ -410,8 +418,9 @@ void createSceneObjects(double a_toolRadius)
     // Back wall: a haptically collidable mesh.
     cMesh* wall = new cMesh();
     world->addChild(wall);
-    cCreateBox(wall, 1.14, 0.03, 0.50,
-        cVector3d(0.0, 0.445, 0.25), cIdentity3d());
+    cCreateBox(wall, 2.0 * tableHalfX, wallThickness, wallHeight,
+        cVector3d(0.0, patchHalfY + wallThickness * 0.5, wallHeight * 0.5),
+        cIdentity3d());
     wall->m_material->setBlueCornflower();
     wall->m_material->setStiffness(INITIAL_HAPTIC_STIFFNESS);
     wall->createAABBCollisionDetector(a_toolRadius);
@@ -420,9 +429,9 @@ void createSceneObjects(double a_toolRadius)
     // Left and right side walls. Their inside faces align with the physics
     // boundaries below so the balls visibly bounce instead of rolling off.
     const double sideWallThickness = 0.03;
-    const double sideWallHeight = 0.24;
+    const double sideWallHeight = 0.64;
     const double sideWallCenterX = TABLE_HALF_X - sideWallThickness * 0.5;
-    const double sideWallYLength = 0.94;
+    const double sideWallYLength = 2.0 * tableHalfY;
     for (int side = -1; side <= 1; side += 2)
     {
         cMesh* sideWall = new cMesh();
@@ -435,12 +444,11 @@ void createSceneObjects(double a_toolRadius)
         sideWall->createAABBCollisionDetector(a_toolRadius);
         sideWall->setUseDisplayList(true);
     }
-
     // Three adjacent polygon-mesh surface strips. Each uses the same geometric
     // floor height but has different friction and stick-slip parameters.
     // Grain spacing is the virtual texture wavelength used later for
     // f_texture = tangential_speed / grain_spacing when driving the LRA.
-    const double patchWidth = 0.38;
+    const double patchWidth = 0.65;
     const double patchLength = 0.86;
     const double patchZ = 0.001;
 
