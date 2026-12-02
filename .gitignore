@@ -21,6 +21,7 @@ Release/
 *.exe
 *.dll
 *.lib
+*.vcxproj
 
 # Python Scripts
 __pycache__/
