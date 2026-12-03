@@ -144,7 +144,7 @@ bool cMoteusArmDevice::setForceAndTorqueAndGripperForce(const cVector3d& a_force
     // limit force magnitude to what the device can actually render
     cVector3d F = a_force;
     const double fmag = F.length();
-    if (fmag > MAX_RENDER_FORCE_N) F *= MAX_RENDER_FORCE_N / fmag;   
+    if (fmag > MAX_RENDER_FORCE_N) F *= MAX_RENDER_FORCE_N / fmag;
 
     // slew-rate limit so the force can't step 0 <-> max in one cycle
     const cVector3d dF = F - m_prevForce;
@@ -183,7 +183,7 @@ bool cMoteusArmDevice::setForceAndTorqueAndGripperForce(const cVector3d& a_force
             return makeStopFrame(a_id);
         }
         return makeTorqueFrame(a_id, a_tau, a_maxTau);
-    };
+        };
 
     std::vector<Win32CanFrame> sendFrames = {
         buildFrame(ID_MOTOR3, motorTorques[2], MAX_ARM_TORQUE_NM),
@@ -339,7 +339,7 @@ void cMoteusArmDevice::parseRepliesAndUpdateState(const std::vector<Win32CanFram
         const auto result = moteus::Query::Parse(frame.data, frame.size);
         const double rev = result.position;
         const double revSec = result.velocity;
-   
+
         // REMOVE LATER
         static int mDbg = 0;
         if (++mDbg % 400 == 0 && (frame.source == ID_MOTOR2 || frame.source == ID_MOTOR3)) {

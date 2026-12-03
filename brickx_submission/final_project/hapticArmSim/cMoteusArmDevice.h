@@ -11,7 +11,7 @@
 #endif
 #endif
 
-#include "mjbots/moteus/lib/cpp/mjbots/moteus/moteus_protocol.h"
+#include "mjbots/moteus/moteus_protocol.h"
 #include "Win32Fdcanusb.h"
 
 #include <array>

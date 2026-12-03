@@ -66,17 +66,27 @@ bool mirroredDisplay = false;
 // SCENE CONSTANTS (metres)
 //------------------------------------------------------------------------------
 
-const double TABLE_HALF_X = 0.56;
-const double TABLE_FRONT_Y = -0.44;
-const double WALL_FRONT_Y = 0.43;
-const double TABLE_TOP_Z = 0.0;
+const double TABLE_HALF_X = 0.50;
+const double TABLE_HALF_Y = 0.43;
+const double TABLE_CENTER_Y = -0.20;
+
+const double TABLE_FRONT_Y = TABLE_CENTER_Y - TABLE_HALF_Y; // -0.63
+const double TABLE_BACK_Y = TABLE_CENTER_Y + TABLE_HALF_Y;  //  0.23
+
+const double WALL_THICKNESS = 0.03;
+const double WALL_FRONT_Y = TABLE_BACK_Y - WALL_THICKNESS;  //  0.20
+
+const double TABLE_TOP_Z = -0.10;
+
 const double TOOL_RADIUS = 0.015;
 const double GRAVITY = 9.81;
+
 // Conservative starting stiffness. Increase only after testing the device and
 // confirming its force/torque limits and workspace scaling.
 const double INITIAL_HAPTIC_STIFFNESS = 50.0;
-// Keep native CHAI3D device input disabled while testing the keyboard controls.
-// Set this to true later when you want to use a supported CHAI3D haptic device.
+
+// When true, the CHAI3D haptic device (Moteus arm) drives the cursor.
+// Set to false to test with the keyboard controls instead.
 const bool USE_NATIVE_HAPTIC_DEVICE = true;
 
 //------------------------------------------------------------------------------
@@ -125,7 +135,8 @@ struct PhysicsBody
     cMesh* mesh;
     cVector3d position;
     cVector3d velocity;
-    double radius;
+    cVector3d halfExtents;   // half box size along X, Y, Z (used for wall/table contact)
+    double radius;           // bounding-sphere radius (used for box-box and cursor contact)
     double mass;
     double restitution;
 };
@@ -237,8 +248,6 @@ int main(int argc, char* argv[])
     glfwWindowHint(GLFW_SAMPLES, 4);
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
     glfwWindowHint(GLFW_STEREO, (stereoMode == C_STEREO_ACTIVE) ? GL_TRUE : GL_FALSE);
-
-
 
     window = glfwCreateWindow(windowW, windowH, "CHAI3D - Haptic Scene", nullptr, nullptr);
     if (!window)
@@ -397,136 +406,303 @@ int main(int argc, char* argv[])
 
 void createSceneObjects(double a_toolRadius)
 {
-    // Visual tabletop. Haptics are provided by the three separate top patches
-    // below, rather than by this solid box, so the contact surfaces do not overlap.
+    // ============================================================
+    // 1. SCENE DIMENSIONS
+    // ============================================================
 
-    const double tableHalfX = 0.9;            // 0.75 (was 0.57)
-    const double tableHalfY = 0.60;                    // was 0.47
-    const double patchHalfY = tableHalfY - 0.04;       // same 0.04 margin as before
+    const double tableHalfX = 0.5;  // Wider left and right
+    const double tableHalfY = 0.43;  // Match the patch length
+    const double tableCenterY = -0.2; // Align front and back edges
+    const double tableThickness = 0.04;
+    const double sceneOffsetZ = -0.10;
     const double wallThickness = 0.03;
-    const double wallHeight = 0.64;                    // back was 0.50, sides were 0.24
-    const double roofThickness = 0.04;
+    const double wallHeight = 0.64;
+
+    // ============================================================
+    // 2. TABLETOP
+    // ============================================================
 
     cMesh* table = new cMesh();
     world->addChild(table);
-    cCreateBox(table, 2.0 * tableHalfX, 2.0 * tableHalfY, 0.04,
-        cVector3d(0.0, 0.0, -0.02), cIdentity3d());
+
+    cCreateBox(
+        table,
+        2.0 * tableHalfX,
+        2.0 * tableHalfY,
+        tableThickness,
+        cVector3d(0.0, tableCenterY, sceneOffsetZ - tableThickness / 2.0),
+        cIdentity3d()
+    );
+
     table->m_material->setGrayGainsboro();
     table->setHapticEnabled(false);
     table->setUseDisplayList(true);
 
-    // Back wall: a haptically collidable mesh.
-    cMesh* wall = new cMesh();
-    world->addChild(wall);
-    cCreateBox(wall, 2.0 * tableHalfX, wallThickness, wallHeight,
-        cVector3d(0.0, patchHalfY + wallThickness * 0.5, wallHeight * 0.5),
-        cIdentity3d());
-    wall->m_material->setBlueCornflower();
-    wall->m_material->setStiffness(INITIAL_HAPTIC_STIFFNESS);
-    wall->createAABBCollisionDetector(a_toolRadius);
-    wall->setUseDisplayList(true);
 
-    // Left and right side walls. Their inside faces align with the physics
-    // boundaries below so the balls visibly bounce instead of rolling off.
-    const double sideWallThickness = 0.03;
-    const double sideWallHeight = 0.64;
-    const double sideWallCenterX = TABLE_HALF_X - sideWallThickness * 0.5;
+    // ============================================================
+    // 3. BACK WALL
+    // ============================================================
+
+    cMesh* backWall = new cMesh();
+    world->addChild(backWall);
+
+    cCreateBox(
+        backWall,
+        2.0 * tableHalfX,
+        wallThickness,
+        wallHeight,
+        cVector3d(
+            0.0,
+            tableCenterY + tableHalfY - wallThickness / 2.0,
+            sceneOffsetZ + wallHeight / 2.0
+        ),
+        cIdentity3d()
+    );
+
+    backWall->m_material->setBlueCornflower();
+    backWall->m_material->setStiffness(INITIAL_HAPTIC_STIFFNESS);
+    backWall->createAABBCollisionDetector(a_toolRadius);
+    backWall->setUseDisplayList(true);
+
+
+    // ============================================================
+    // 4. LEFT AND RIGHT SIDE WALLS
+    // ============================================================
+
+    const double sideWallCenterX = tableHalfX - wallThickness / 2.0;
     const double sideWallYLength = 2.0 * tableHalfY;
+
     for (int side = -1; side <= 1; side += 2)
     {
         cMesh* sideWall = new cMesh();
         world->addChild(sideWall);
-        cCreateBox(sideWall, sideWallThickness, sideWallYLength, sideWallHeight,
-            cVector3d(side * sideWallCenterX, 0.0, sideWallHeight * 0.5),
-            cIdentity3d());
+
+        cCreateBox(
+            sideWall,
+            wallThickness,
+            sideWallYLength,
+            wallHeight,
+            cVector3d(
+                side * sideWallCenterX,
+                tableCenterY,
+                sceneOffsetZ + wallHeight / 2.0
+            ),
+            cIdentity3d()
+        );
+
         sideWall->m_material->setBlueCornflower();
         sideWall->m_material->setStiffness(INITIAL_HAPTIC_STIFFNESS);
         sideWall->createAABBCollisionDetector(a_toolRadius);
         sideWall->setUseDisplayList(true);
     }
-    // Three adjacent polygon-mesh surface strips. Each uses the same geometric
-    // floor height but has different friction and stick-slip parameters.
-    // Grain spacing is the virtual texture wavelength used later for
-    // f_texture = tangential_speed / grain_spacing when driving the LRA.
-    const double patchWidth = 0.65;
-    const double patchLength = 0.86;
+
+
+    // ============================================================
+    // 5. SURFACE PATCHES
+    // ============================================================
+
+    // Three adjacent surface patches with different friction and
+    // virtual texture properties.
+
+    const double patchWidth = (2.0 * tableHalfX) / 3.0;
+    const double patchLength = 2.0 * tableHalfY;
     const double patchZ = 0.001;
 
-    const double patchCenters[3] = { -0.38, 0.0, 0.38 };
-    const char* patchNames[3] = { "COARSE", "MEDIUM", "FINE" };
-    const double grainSpacing[3] = { 0.0020, 0.0010, 0.0005 };
-    const double lraAmplitude[3] = { 0.65, 0.45, 0.25 };
-    const double staticFriction[3] = { 0.90, 0.55, 0.30 };
-    const double dynamicFriction[3] = { 0.70, 0.40, 0.20 };
-    const double stickSlipForce[3] = { 2.0, 1.1, 0.5 };
-    const double stickSlipStiffness[3] = { 900.0, 600.0, 300.0 };
+    const double patchCenters[3] = {
+        -tableHalfX + patchWidth / 2.0,
+         0.0,
+         tableHalfX - patchWidth / 2.0
+    };
+
+    const char* patchNames[3] = {
+        "COARSE",
+        "MEDIUM",
+        "FINE"
+    };
+
+    // Virtual texture properties
+    const double grainSpacing[3] = {
+        0.0020,
+        0.0010,
+        0.0005
+    };
+
+    const double lraAmplitude[3] = {
+        0.65,
+        0.45,
+        0.25
+    };
+
+    // Friction properties
+    const double staticFriction[3] = {
+        0.90,
+        0.55,
+        0.30
+    };
+
+    const double dynamicFriction[3] = {
+        0.70,
+        0.40,
+        0.20
+    };
+
+    // Stick-slip properties
+    const double stickSlipForce[3] = {
+        2.0,
+        1.1,
+        0.5
+    };
+
+    const double stickSlipStiffness[3] = {
+        900.0,
+        600.0,
+        300.0
+    };
 
     for (int i = 0; i < 3; ++i)
     {
         cMesh* patch = new cMesh();
         world->addChild(patch);
-        cCreatePlane(patch, patchWidth, patchLength,
-            cVector3d(patchCenters[i], 0.0, patchZ), cIdentity3d());
 
-        if (i == 0) { patch->m_material->setColorf(0.90f, 0.48f, 0.42f); }
-        else if (i == 1) { patch->m_material->setColorf(0.45f, 0.78f, 0.48f); }
-        else { patch->m_material->setColorf(0.42f, 0.62f, 0.90f); }
+        cCreatePlane(
+            patch,
+            patchWidth,
+            patchLength,
+            cVector3d(patchCenters[i], tableCenterY, sceneOffsetZ + patchZ),
+            cIdentity3d()
+        );
 
+        // Patch colors
+        if (i == 0)
+        {
+            patch->m_material->setColorf(0.90f, 0.48f, 0.42f);
+        }
+        else if (i == 1)
+        {
+            patch->m_material->setColorf(0.45f, 0.78f, 0.48f);
+        }
+        else
+        {
+            patch->m_material->setColorf(0.42f, 0.62f, 0.90f);
+        }
+
+        // Haptic properties
         patch->m_material->setStiffness(INITIAL_HAPTIC_STIFFNESS);
-        //patch->m_material->setUseHapticFriction(true);
+        // patch->m_material->setUseHapticFriction(true);
+
         patch->m_material->setStaticFriction(staticFriction[i]);
         patch->m_material->setDynamicFriction(dynamicFriction[i]);
-        //patch->createEffectStickSlip();
+
+        // patch->createEffectStickSlip();
+
         patch->m_material->setStickSlipForceMax(stickSlipForce[i]);
         patch->m_material->setStickSlipStiffness(stickSlipStiffness[i]);
 
+        // Collision detection
         patch->createAABBCollisionDetector(a_toolRadius);
         patch->setUseDisplayList(true);
 
+        // Store surface properties
         SurfacePatch surface;
         surface.mesh = patch;
         surface.name = patchNames[i];
         surface.grainSpacingMeters = grainSpacing[i];
         surface.lraAmplitude = lraAmplitude[i];
+
         surfacePatches.push_back(surface);
     }
 
-    // Gravity-driven balls. The simple body state is integrated in renderHaptics;
-    // each mesh also has an AABB collision detector so the haptic cursor can
-    // contact it using CHAI3D's proxy algorithm.
-    const double ballRadii[3] = { 0.040, 0.035, 0.045 };
-    const cVector3d initialPositions[3] = {
-        cVector3d(-0.30, -0.16, 0.34),
-        cVector3d(-0.05, -0.10, 0.46),
-        cVector3d(0.25, -0.18, 0.39)
-    };
-    const double initialVelocities[3][3] = {
-        { 0.10,  0.00, 0.00 },
-        {-0.04,  0.02, 0.00 },
-        { 0.00,  0.05, 0.00 }
+
+    // ============================================================
+    // 6. BOX DIMENSIONS AND INITIAL CONDITIONS
+    // ============================================================
+
+    const cVector3d boxSizes[2] = {
+        cVector3d(0.14, 0.14, 0.12),  // Small box
+        cVector3d(0.20, 0.18, 0.15)   // Large box
     };
 
-    for (int i = 0; i < 3; ++i)
+    const cVector3d initialPositions[2] = {
+        cVector3d(0.08, -0.5, sceneOffsetZ + 0.08),    // Large box
+        cVector3d(-0.08, -0.5, sceneOffsetZ + 0.08),  // Small box
+  
+    };
+
+    const double initialVelocities[2][3] = {
+        { 0.10,  0.00, 0.00 },
+        {-0.04,  0.02, 0.00 }
+    };
+
+    const double boxMasses[2] = {
+        0.1,  // Small box
+        0.5   // Large box
+    };
+
+    const double restitution = 0.42;
+
+
+    // ============================================================
+    // 7. CREATE BOXES AND INITIALIZE PHYSICS
+    // ============================================================
+
+    for (int i = 0; i < 2; ++i)
     {
         PhysicsBody body;
+
+        // Create mesh
         body.mesh = new cMesh();
         world->addChild(body.mesh);
-        cCreateSphere(body.mesh, ballRadii[i], 28, 28);
+
+        cCreateBox(
+            body.mesh,
+            boxSizes[i].x(),
+            boxSizes[i].y(),
+            boxSizes[i].z()
+        );
+
+        // Material
         body.mesh->m_material->setStiffness(INITIAL_HAPTIC_STIFFNESS);
-        if (i == 0) { body.mesh->m_material->setRedDark(); }
-        else if (i == 1) { body.mesh->m_material->setGreenForest(); }
-        else { body.mesh->m_material->setBlueCornflower(); }
+
+        if (i == 0)
+        {
+            body.mesh->m_material->setRedDark();
+        }
+        else
+        {
+            body.mesh->m_material->setGreenForest();
+        }
+
+        // Collision detection
         body.mesh->createAABBCollisionDetector(a_toolRadius);
         body.mesh->setUseDisplayList(true);
 
+        // Initial position and velocity
         body.position = initialPositions[i];
-        body.velocity.set(initialVelocities[i][0],
+
+        body.velocity.set(
+            initialVelocities[i][0],
             initialVelocities[i][1],
-            initialVelocities[i][2]);
-        body.radius = ballRadii[i];
-        body.mass = (i == 1) ? 0.08 : 0.12;
-        body.restitution = 0.42;
+            initialVelocities[i][2]
+        );
+
+        // Physics properties
+        body.radius = 0.5 * std::max({
+            boxSizes[i].x(),
+            boxSizes[i].y(),
+            boxSizes[i].z()
+            });
+
+        // Half-extents used for accurate box-vs-wall/table contact
+        body.halfExtents.set(0.5 * boxSizes[i].x(),
+            0.5 * boxSizes[i].y(),
+            0.5 * boxSizes[i].z());
+
+        body.mass = boxMasses[i];
+        body.restitution = restitution;
+
+        // Apply initial position
         body.mesh->setLocalPos(body.position);
+
         physicsBodies.push_back(body);
     }
 }
@@ -602,8 +778,9 @@ void updatePhysics(double a_dt,
     bool a_cursorCanPush)
 {
     const double dt = clampValue(a_dt, 0.0001, 0.01);
+
     // Inner faces of the visible side walls.
-    const double sideWallInnerX = TABLE_HALF_X - 0.03;
+    const double sideWallInnerX = TABLE_HALF_X - WALL_THICKNESS;
     const double tableMinX = -sideWallInnerX;
     const double tableMaxX = sideWallInnerX;
     const double tableFront = TABLE_FRONT_Y;
@@ -628,8 +805,10 @@ void updatePhysics(double a_dt,
             body.position.y() + body.velocity.y() * dt,
             body.position.z() + body.velocity.z() * dt);
 
-        // Table contact and bounce.
-        const double floorCenterZ = TABLE_TOP_Z + body.radius;
+        const cVector3d& h = body.halfExtents;
+
+        // Table top (box bottom face rests on the surface).
+        const double floorCenterZ = TABLE_TOP_Z + h.z();
         if (body.position.z() < floorCenterZ)
         {
             body.position.set(body.position.x(), body.position.y(), floorCenterZ);
@@ -647,41 +826,45 @@ void updatePhysics(double a_dt,
             }
         }
 
-        // Back wall contact. The front face of the wall is at WALL_FRONT_Y.
-        if (body.position.y() + body.radius > wallFront)
+        // Back wall (front face of the wall is at WALL_FRONT_Y).
+        if (body.position.y() + h.y() > wallFront)
         {
-            body.position.set(body.position.x(), wallFront - body.radius, body.position.z());
+            body.position.set(body.position.x(), wallFront - h.y(), body.position.z());
             if (body.velocity.y() > 0.0)
-            {
-                body.velocity.set(body.velocity.x(), -body.velocity.y() * body.restitution,
-                    body.velocity.z());
-            }
+                body.velocity.set(body.velocity.x(),
+                    -body.velocity.y() * body.restitution, body.velocity.z());
         }
 
-        // Keep the demo objects on the tabletop instead of allowing them to fall
-        // off the left, right, or front edges (these are simple invisible limits).
-        if (body.position.x() - body.radius < tableMinX)
+        // Left side wall (inner face at tableMinX).
+        if (body.position.x() - h.x() < tableMinX)
         {
-            body.position.set(tableMinX + body.radius, body.position.y(), body.position.z());
+            body.position.set(tableMinX + h.x(), body.position.y(), body.position.z());
             if (body.velocity.x() < 0.0)
-                body.velocity.set(-body.velocity.x() * body.restitution, body.velocity.y(), body.velocity.z());
+                body.velocity.set(-body.velocity.x() * body.restitution,
+                    body.velocity.y(), body.velocity.z());
         }
-        if (body.position.x() + body.radius > tableMaxX)
+
+        // Right side wall (inner face at tableMaxX).
+        if (body.position.x() + h.x() > tableMaxX)
         {
-            body.position.set(tableMaxX - body.radius, body.position.y(), body.position.z());
+            body.position.set(tableMaxX - h.x(), body.position.y(), body.position.z());
             if (body.velocity.x() > 0.0)
-                body.velocity.set(-body.velocity.x() * body.restitution, body.velocity.y(), body.velocity.z());
+                body.velocity.set(-body.velocity.x() * body.restitution,
+                    body.velocity.y(), body.velocity.z());
         }
-        if (body.position.y() - body.radius < tableFront)
+
+        // Front table edge (invisible limit).
+        if (body.position.y() - h.y() < tableFront)
         {
-            body.position.set(body.position.x(), tableFront + body.radius, body.position.z());
+            body.position.set(body.position.x(), tableFront + h.y(), body.position.z());
             if (body.velocity.y() < 0.0)
-                body.velocity.set(body.velocity.x(), -body.velocity.y() * body.restitution, body.velocity.z());
+                body.velocity.set(body.velocity.x(),
+                    -body.velocity.y() * body.restitution, body.velocity.z());
         }
     }
 
-    // Simple sphere-sphere collision response so the falling objects can collide
-    // with one another as well as with the table and wall.
+    // Simple sphere-sphere collision response so the objects can collide
+    // with one another as well as with the table and walls.
     for (size_t i = 0; i < physicsBodies.size(); ++i)
     {
         for (size_t j = i + 1; j < physicsBodies.size(); ++j)
@@ -742,7 +925,7 @@ void updatePhysics(double a_dt,
 
     // The cursor pushes free bodies. The CHAI3D proxy still computes the actual
     // contact force; this small impulse/penetration correction makes the visual
-    // balls respond to the cursor as well.
+    // boxes respond to the cursor as well.
     if (a_cursorCanPush && selectedBody == nullptr)
     {
         for (size_t i = 0; i < physicsBodies.size(); ++i)
@@ -855,8 +1038,7 @@ void onKeyCallback(GLFWwindow* a_window, int a_key, int a_scancode, int a_action
         return;
     }
 
-    // Keyboard cursor controls are active in this prototype build. Native device
-    // mode is disabled above so a detected device cannot silently steal input.
+    // Keyboard cursor controls are only active when no native device tool exists.
     if (!USE_NATIVE_HAPTIC_DEVICE || tool == nullptr)
     {
         const double step = 0.01;
@@ -932,7 +1114,7 @@ void renderGraphics(void)
         }
         else
         {
-            status = "Move over a surface patch; press the device button to grab/release a ball";
+            status = "Move over a surface patch; press the device button to grab/release a box";
         }
 
         if (surfaceIndex >= 0 && surfaceIndex < static_cast<int>(surfacePatches.size()))
@@ -975,7 +1157,7 @@ void renderHaptics(void)
     {
         std::lock_guard<std::mutex> lock(manualCursorMutex);
         previousManualPosition = manualCursorPosition;
-    }
+    }   
 
     while (simulationRunning)
     {
@@ -1018,7 +1200,7 @@ void renderHaptics(void)
             }
             updateTextureFeedback(touchingSurface, cursorVelocity);
 
-            // Pick up a falling ball while the device switch is held. Releasing
+            // Pick up a box while the device switch is held. Releasing
             // the switch returns it to gravity simulation with its last velocity.
             const bool buttonPressed = tool->getUserSwitch(0);
             if (selectedBody == nullptr && buttonPressed && tool->m_hapticPoint != nullptr)
