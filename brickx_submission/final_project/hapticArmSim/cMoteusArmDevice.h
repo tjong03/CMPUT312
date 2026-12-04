@@ -11,7 +11,7 @@
 #endif
 #endif
 
-#include "mjbots/moteus/lib/cpp/mjbots/moteus/moteus_protocol.h"
+#include "mjbotsSrc/moteus/lib/cpp/mjbots/moteus/moteus_protocol.h"
 #include "CanFrame.h"
 #include "Fdcanusb.h"
 #include "Platform.h"
