@@ -13,7 +13,7 @@
 
 #include "mjbots/moteus/lib/cpp/mjbots/moteus/moteus_protocol.h"
 #include "Win32Fdcanusb.h"
-
+#include "arduinoHaptics.h"
 #include <array>
 #include <string>
 #include <vector>
@@ -90,7 +90,7 @@ private:
 
     std::string m_comPort;
     Win32Fdcanusb m_bus;
-
+    Win32ArduinoHaptic arduino;
     mjbots::moteus::PositionMode::Format m_posFormat;
     mjbots::moteus::Query::Format m_queryFormat;
 

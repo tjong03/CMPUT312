@@ -41,11 +41,13 @@
 #include "chai3d.h"
 #include <GLFW/glfw3.h>
 #include "cMoteusArmDevice.h"
+#include "arduinoHaptics.h"   // must define class Win32ArduinoHaptic (and include <cstdint>)
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <mutex>
 #include <string>
@@ -61,6 +63,18 @@ using namespace std;
 cStereoMode stereoMode = C_STEREO_DISABLED;
 bool fullscreen = false;
 bool mirroredDisplay = false;
+
+// Serial connection to the Arduino (DRV2605 vibration driver).
+// Change this to the Arduino's COM port (NOT the arm's COM3).
+const char* ARDUINO_PORT = "COM4";
+Win32ArduinoHaptic arduino;
+
+// Meshes that trigger a one-shot tap on first contact (walls + floor patches).
+// Order: [0] back wall, [1] left wall, [2] right wall, [3..5] floor strips.
+vector<cMesh*> wallMeshes;
+// Set by the haptics thread when contact begins; consumed by the graphics thread.
+std::atomic<bool> wallHitPending(false);
+std::atomic<bool> surfaceContact(false);
 
 //------------------------------------------------------------------------------
 // SCENE CONSTANTS (metres)
@@ -147,10 +161,11 @@ struct SurfacePatch
     const char* name;
     double grainSpacingMeters;
     double lraAmplitude;
+    int normalAxis = 2;      // axis pointing out of the surface: 0 = X, 1 = Y, 2 = Z
 };
 
 vector<PhysicsBody> physicsBodies;
-vector<SurfacePatch> surfacePatches;
+vector<SurfacePatch> surfacePatches;   // [0..2] floor strips, [3..5] walls
 PhysicsBody* selectedBody = nullptr;
 cVector3d grabOffset(0.0, 0.0, 0.0);
 
@@ -349,6 +364,15 @@ int main(int argc, char* argv[])
     createSceneObjects(TOOL_RADIUS);
 
     //-------------------------------------------------------------------------
+    // ARDUINO (vibration) - opened exactly once
+    //-------------------------------------------------------------------------
+
+    if (!arduino.open(ARDUINO_PORT))
+        cout << "Could not open Arduino port " << ARDUINO_PORT << endl;
+    else
+        cout << "Arduino connected on " << ARDUINO_PORT << endl;
+
+    //-------------------------------------------------------------------------
     // UI OVERLAY
     //-------------------------------------------------------------------------
 
@@ -463,6 +487,7 @@ void createSceneObjects(double a_toolRadius)
     backWall->m_material->setStiffness(INITIAL_HAPTIC_STIFFNESS);
     backWall->createAABBCollisionDetector(a_toolRadius);
     backWall->setUseDisplayList(true);
+    wallMeshes.push_back(backWall);          // wallMeshes[0]
 
 
     // ============================================================
@@ -494,6 +519,7 @@ void createSceneObjects(double a_toolRadius)
         sideWall->m_material->setStiffness(INITIAL_HAPTIC_STIFFNESS);
         sideWall->createAABBCollisionDetector(a_toolRadius);
         sideWall->setUseDisplayList(true);
+        wallMeshes.push_back(sideWall);      // wallMeshes[1] = left, [2] = right
     }
 
 
@@ -520,17 +546,18 @@ void createSceneObjects(double a_toolRadius)
         "FINE"
     };
 
-    // Virtual texture properties
+    // Roughness: bigger spacing = slower pulses (coarse), smaller = faster (fine)
     const double grainSpacing[3] = {
-        0.0020,
-        0.0010,
-        0.0005
+       0.0060,   // COARSE
+       0.0030,   // MEDIUM
+       0.0015    // FINE
     };
 
+    // Strength per strip, 0.0 to 1.0
     const double lraAmplitude[3] = {
-        0.65,
-        0.45,
-        0.25
+        1.00,     // COARSE: strongest
+        0.70,
+        0.40      // FINE: gentlest
     };
 
     // Friction properties
@@ -601,15 +628,30 @@ void createSceneObjects(double a_toolRadius)
         // Collision detection
         patch->createAABBCollisionDetector(a_toolRadius);
         patch->setUseDisplayList(true);
+        wallMeshes.push_back(patch);   // floor also triggers the contact tap
 
-        // Store surface properties
+        // Store surface properties (horizontal surface: normal is Z)
         SurfacePatch surface;
         surface.mesh = patch;
         surface.name = patchNames[i];
         surface.grainSpacingMeters = grainSpacing[i];
         surface.lraAmplitude = lraAmplitude[i];
+        surface.normalAxis = 2;
 
         surfacePatches.push_back(surface);
+    }
+
+    // ---- Walls also vibrate when you slide along them ----
+    // wallMeshes[0] = back wall, [1] = left wall, [2] = right wall
+    for (int w = 0; w < 3; ++w)
+    {
+        SurfacePatch s;
+        s.mesh = wallMeshes[w];
+        s.name = (w == 0) ? "BACK WALL" : (w == 1) ? "LEFT WALL" : "RIGHT WALL";
+        s.grainSpacingMeters = 0.0040;   // wall roughness (bigger = slower pulses)
+        s.lraAmplitude = 0.80;           // wall strength, 0.0 to 1.0
+        s.normalAxis = (w == 0) ? 1 : 0; // back wall faces Y, side walls face X
+        surfacePatches.push_back(s);
     }
 
 
@@ -625,7 +667,7 @@ void createSceneObjects(double a_toolRadius)
     const cVector3d initialPositions[2] = {
         cVector3d(0.08, -0.5, sceneOffsetZ + 0.08),    // Large box
         cVector3d(-0.08, -0.5, sceneOffsetZ + 0.08),  // Small box
-  
+
     };
 
     const double initialVelocities[2][3] = {
@@ -723,17 +765,20 @@ void updateTextureFeedback(int a_surfaceIndex, const cVector3d& a_toolVelocity)
 
     const SurfacePatch& patch = surfacePatches[a_surfaceIndex];
 
-    // The table patches are horizontal, so only tangential (X/Y) motion
-    // contributes to the virtual grain-crossing rate.
-    const double tangentialSpeed = std::sqrt(
-        a_toolVelocity.x() * a_toolVelocity.x() +
-        a_toolVelocity.y() * a_toolVelocity.y());
+    // Only motion ALONG the surface counts (motion into it, like a tap, is ignored).
+    const double vx = a_toolVelocity.x();
+    const double vy = a_toolVelocity.y();
+    const double vz = a_toolVelocity.z();
+    double tangentialSpeed;
+    if (patch.normalAxis == 0)      tangentialSpeed = std::sqrt(vy * vy + vz * vz);   // side walls
+    else if (patch.normalAxis == 1) tangentialSpeed = std::sqrt(vx * vx + vz * vz);   // back wall
+    else                            tangentialSpeed = std::sqrt(vx * vx + vy * vy);   // floor strips
 
     // A grain spacing is treated as a spatial wavelength:
     // f [Hz] = sliding speed [m/s] / wavelength [m].
     double frequency = 0.0;
     double amplitude = 0.0;
-    if (tangentialSpeed > 0.002)
+    if (tangentialSpeed > 0.1)
     {
         frequency = clampValue(tangentialSpeed / patch.grainSpacingMeters, 0.0, 300.0);
         amplitude = patch.lraAmplitude;
@@ -1075,6 +1120,8 @@ void close(void)
         tool->stop();
     }
 
+    arduino.close();   // sends 0 (stop vibration) and closes the port
+
     delete hapticsThread;
     hapticsThread = nullptr;
 
@@ -1120,7 +1167,7 @@ void renderGraphics(void)
         if (surfaceIndex >= 0 && surfaceIndex < static_cast<int>(surfacePatches.size()))
         {
             status += " | " + string(surfacePatches[surfaceIndex].name);
-            status += " | LRA target: " + cStr(currentTextureFrequencyHz.load(), 1) + " Hz";
+            status += " | pulse rate: " + cStr(currentTextureFrequencyHz.load(), 1) + " Hz";
             status += " | amplitude: " + cStr(currentTextureAmplitude.load(), 2);
         }
         else
@@ -1130,6 +1177,78 @@ void renderGraphics(void)
 
         labelStatus->setText(status);
         labelStatus->setLocalPos(12, 36);
+    }
+
+    // --- stream vibration to Arduino ---
+    {
+        using clk = std::chrono::steady_clock;
+        static auto lastSlideTime = clk::time_point{};      // "long ago"
+        static auto lastStream = clk::now();
+        static auto clickUntil = clk::time_point{};
+        static auto textureHoldUntil = clk::time_point{};
+        static double heldFreq = 0.0, heldAmp = 0.0;
+
+        // ---- Texture (sliding) settings ----
+        const double VIB_GAIN = 1.2;         // constant scale factor on texture strength
+        const double MIN_LEVEL = 40.0;       // floor so weak surfaces still spin the motor
+        const double MIN_PULSE_HZ = 8.0;     // slowest pulse rate sent
+        const double MAX_PULSE_HZ = 80.0;    // motors can't follow much faster
+
+        // ---- Tap (touch) settings: identical on every surface ----
+        const uint8_t CLICK_LEVEL = 100;     // tap strength, 1..127
+        const int CLICK_MS = 80;             // tap length in milliseconds
+        const uint8_t CLICK_HZ = 0;          // 0 = constant buzz; e.g. 30 = pulsed tap
+        const int TEXTURE_DELAY_MS = 300;    // wait after a tap before texture can start
+
+        const auto now = clk::now();
+
+        // Touch detected: start the tap and hold the texture off for a moment
+        if (wallHitPending.exchange(false))
+        {
+            clickUntil = now + std::chrono::milliseconds(CLICK_MS);
+            textureHoldUntil = now + std::chrono::milliseconds(CLICK_MS + TEXTURE_DELAY_MS);
+            lastSlideTime = clk::time_point{};   // cancel any lingering texture buzz
+        }
+
+        const bool sliding = now >= textureHoldUntil &&
+            currentSurfaceIndex.load() >= 0 &&
+            currentTextureAmplitude.load() > 0.0;
+        if (sliding)
+        {
+            lastSlideTime = now;
+            heldFreq = currentTextureFrequencyHz.load();
+            heldAmp = currentTextureAmplitude.load();
+        }
+
+        const bool clicking = now < clickUntil;
+        // stay on for 100 ms after the last "sliding" reading to ride out noise
+        const bool buzzOn = (now - lastSlideTime) < std::chrono::milliseconds(100);
+
+        // stream every 20 ms (including 0 when stopped)
+        if (now - lastStream >= std::chrono::milliseconds(20))
+        {
+            if (clicking)
+            {
+                arduino.send(0xFF);
+                arduino.send(CLICK_LEVEL);
+                arduino.send(CLICK_HZ);
+            }
+            else if (buzzOn)
+            {
+                const uint8_t level =
+                    (uint8_t)clampValue(heldAmp * 127.0 * VIB_GAIN, MIN_LEVEL, 127.0);
+                const uint8_t hz =
+                    (uint8_t)clampValue(heldFreq, MIN_PULSE_HZ, MAX_PULSE_HZ);
+                arduino.send(0xFF);   // packet header
+                arduino.send(level);  // strength 1..127
+                arduino.send(hz);     // pulses per second
+            }
+            else
+            {
+                arduino.send(0);      // stop
+            }
+            lastStream = now;
+        }
     }
 
     viewport->renderView(framebufferW, framebufferH);
@@ -1157,7 +1276,17 @@ void renderHaptics(void)
     {
         std::lock_guard<std::mutex> lock(manualCursorMutex);
         previousManualPosition = manualCursorPosition;
-    }   
+    }
+
+    // Used to detect the moment contact with a wall/floor begins.
+    auto lastTouchTime = clock_type::now();
+
+    // Smoothed cursor velocity measured over ~50 ms windows (much less noisy
+    // than the raw encoder velocity).
+    cVector3d speedRefPos(0.0, 0.0, 0.0);
+    auto speedRefTime = clock_type::now();
+    bool speedRefInit = false;
+    cVector3d windowVel(0.0, 0.0, 0.0);
 
     while (simulationRunning)
     {
@@ -1178,7 +1307,23 @@ void renderHaptics(void)
             const cVector3d cursorPosition = tool->getDeviceGlobalPos();
             const cVector3d cursorVelocity = tool->getDeviceGlobalLinVel();
 
-            // Find which texture patch the proxy is touching, if any.
+            // Velocity from actual movement over a 50 ms window (all 3 axes)
+            if (!speedRefInit)
+            {
+                speedRefPos = cursorPosition;
+                speedRefTime = now;
+                speedRefInit = true;
+            }
+            const double windowSec = std::chrono::duration<double>(now - speedRefTime).count();
+            if (windowSec >= 0.05)
+            {
+                const cVector3d d = cursorPosition - speedRefPos;
+                windowVel.set(d.x() / windowSec, d.y() / windowSec, d.z() / windowSec);
+                speedRefPos = cursorPosition;
+                speedRefTime = now;
+            }
+
+            // Find which texture surface (strip or wall) the proxy is touching, if any.
             int touchingSurface = -1;
             if (tool->m_hapticPoint != nullptr)
             {
@@ -1198,7 +1343,38 @@ void renderHaptics(void)
                     if (touchingSurface >= 0) break;
                 }
             }
-            updateTextureFeedback(touchingSurface, cursorVelocity);
+            updateTextureFeedback(touchingSurface, windowVel);
+
+            // Detect the moment the tool first touches a wall or the floor.
+            // Only the transition (not touching -> touching) raises the flag.
+            bool touchingWall = false;
+            if (tool->m_hapticPoint != nullptr)
+            {
+                const unsigned int n = tool->m_hapticPoint->getNumCollisionEvents();
+                for (unsigned int k = 0; k < n && !touchingWall; ++k)
+                {
+                    cCollisionEvent* ev = tool->m_hapticPoint->getCollisionEvent(k);
+                    if (ev == nullptr) continue;
+                    for (size_t w = 0; w < wallMeshes.size(); ++w)
+                    {
+                        if (ev->m_object == wallMeshes[w]) { touchingWall = true; break; }
+                    }
+                }
+            }
+            if (touchingWall)
+            {
+                lastTouchTime = now;
+                if (!surfaceContact.load())
+                {
+                    surfaceContact = true;      // touch just began
+                    wallHitPending = true;      // one tap
+                }
+            }
+            else if (surfaceContact.load() &&
+                std::chrono::duration<double, std::milli>(now - lastTouchTime).count() > 100.0)
+            {
+                surfaceContact = false;         // really left the surface
+            }
 
             // Pick up a box while the device switch is held. Releasing
             // the switch returns it to gravity simulation with its last velocity.
