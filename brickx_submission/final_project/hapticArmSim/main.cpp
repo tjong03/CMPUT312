@@ -41,7 +41,8 @@
 #include "chai3d.h"
 #include <GLFW/glfw3.h>
 #include "cMoteusArmDevice.h"
-#include "arduinoHaptics.h"   // must define class Win32ArduinoHaptic (and include <cstdint>)
+#include "ArduinoHaptic.h"
+#include "Platform.h"
 
 #include <algorithm>
 #include <atomic>
@@ -64,10 +65,12 @@ cStereoMode stereoMode = C_STEREO_DISABLED;
 bool fullscreen = false;
 bool mirroredDisplay = false;
 
-// Serial connection to the Arduino (DRV2605 vibration driver).
-// Change this to the Arduino's COM port (NOT the arm's COM3).
-const char* ARDUINO_PORT = "COM4";
-Win32ArduinoHaptic arduino;
+// Serial ports. Defaults are COM3/COM4 on Windows and /dev/ttyACM0 / /dev/ttyACM1 on Linux.
+// Override on the command line:  --arm-port <port>  --arduino-port <port|none>
+// (On Linux, /dev/serial/by-id/... paths are stable across reboots.)
+string ARM_PORT = platform::defaultArmPort();         // mjbots fdcanusb
+string ARDUINO_PORT = platform::defaultArduinoPort(); // Arduino (DRV2605 vibration driver)
+ArduinoHaptic arduino;
 
 // Meshes that trigger a one-shot tap on first contact (walls + floor patches).
 // Order: [0] back wall, [1] left wall, [2] right wall, [3..5] floor strips.
@@ -220,6 +223,25 @@ static double clampValue(double value, double low, double high)
 
 int main(int argc, char* argv[])
 {
+    for (int i = 1; i < argc; ++i)
+    {
+        const string arg = argv[i];
+        if (arg == "--arm-port" && i + 1 < argc)          ARM_PORT = argv[++i];
+        else if (arg == "--arduino-port" && i + 1 < argc) ARDUINO_PORT = argv[++i];
+        else if (arg == "--help" || arg == "-h")
+        {
+            cout << "Usage: " << argv[0] << " [--arm-port <port>] [--arduino-port <port|none>]\n"
+                << "  --arm-port      fdcanusb port    (default " << ARM_PORT << ")\n"
+                << "  --arduino-port  Arduino port     (default " << ARDUINO_PORT << ", 'none' to disable)\n";
+            return 0;
+        }
+        else
+        {
+            cout << "Unknown argument: " << arg << " (try --help)" << endl;
+            return 1;
+        }
+    }
+
     cout << endl;
     cout << "---------------------------------------------" << endl;
     cout << "CHAI3D - Dual-Modal Haptic Scene Prototype" << endl;
@@ -326,7 +348,7 @@ int main(int argc, char* argv[])
     // HAPTIC DEVICE (OPTIONAL FOR INITIAL SCENE TESTING)
     //-------------------------------------------------------------------------
 
-    auto moteusArm = std::make_shared<cMoteusArmDevice>();
+    auto moteusArm = std::make_shared<cMoteusArmDevice>(0, ARM_PORT);
     // Start with dry-run enabled (0 Nm torque) to verify FK
     moteusArm->setDryRunMode(false);
     hapticDevice = moteusArm;
@@ -370,8 +392,10 @@ int main(int argc, char* argv[])
     // ARDUINO (vibration) - opened exactly once
     //-------------------------------------------------------------------------
 
-    if (!arduino.open(ARDUINO_PORT))
-        cout << "Could not open Arduino port " << ARDUINO_PORT << endl;
+    if (ARDUINO_PORT == "none")
+        cout << "Arduino vibration disabled (--arduino-port none)." << endl;
+    else if (!arduino.open(ARDUINO_PORT))
+        cout << "Could not open Arduino port " << ARDUINO_PORT << ": " << arduino.lastError() << endl;
     else
         cout << "Arduino connected on " << ARDUINO_PORT << endl;
 

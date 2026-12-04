@@ -12,8 +12,9 @@
 #endif
 
 #include "mjbots/moteus/lib/cpp/mjbots/moteus/moteus_protocol.h"
-#include "Win32Fdcanusb.h"
-#include "arduinoHaptics.h"
+#include "CanFrame.h"
+#include "Fdcanusb.h"
+#include "Platform.h"
 #include <array>
 #include <string>
 #include <vector>
@@ -21,7 +22,8 @@
 class cMoteusArmDevice : public chai3d::cGenericHapticDevice
 {
 public:
-    cMoteusArmDevice(unsigned int a_deviceNumber = 0, const std::string& a_comPort = "COM3");
+    cMoteusArmDevice(unsigned int a_deviceNumber = 0,
+        const std::string& a_comPort = platform::defaultArmPort());
     ~cMoteusArmDevice() override;
 
     bool open() override;
@@ -97,8 +99,7 @@ private:
     static constexpr std::array<double, 3> JOINT_DAMPING = { 0.015, 0.020, 0.020 };
 
     std::string m_comPort;
-    Win32Fdcanusb m_bus;
-    Win32ArduinoHaptic arduino;
+    Fdcanusb m_bus;
     mjbots::moteus::PositionMode::Format m_posFormat;
     mjbots::moteus::Query::Format m_queryFormat;
 
@@ -110,13 +111,13 @@ private:
     chai3d::cVector3d m_lastPosition = chai3d::cVector3d(0.0, 0.0, 0.0);
     bool m_dryRun = false;
 
-    Win32CanFrame makeStopFrame(uint8_t a_id) const;
-    Win32CanFrame makeQueryFrame(uint8_t a_id) const;
-    Win32CanFrame makeTorqueFrame(uint8_t a_id, double a_torqueNm, double a_maxTorqueNm) const;
+    CanFrame makeStopFrame(uint8_t a_id) const;
+    CanFrame makeQueryFrame(uint8_t a_id) const;
+    CanFrame makeTorqueFrame(uint8_t a_id, double a_torqueNm, double a_maxTorqueNm) const;
 
     chai3d::cVector3d computeForwardKinematics(const std::array<double, 3>& a_theta) const;
     std::array<double, 3> computeMotorTorques(const std::array<double, 3>& a_theta,
         const chai3d::cVector3d& a_force) const;
-    void parseRepliesAndUpdateState(const std::vector<Win32CanFrame>& a_replies);
+    void parseRepliesAndUpdateState(const std::vector<CanFrame>& a_replies);
     static double clampVal(double a_val, double a_low, double a_high);
 };

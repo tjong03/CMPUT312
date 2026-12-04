@@ -72,19 +72,19 @@ bool cMoteusArmDevice::open()
         return false;
     }
 
-    std::vector<Win32CanFrame> stopFrames = {
+    std::vector<CanFrame> stopFrames = {
         makeStopFrame(ID_BASE),
         makeStopFrame(ID_MOTOR2),
         makeStopFrame(ID_MOTOR3)
     };
     m_bus.blockingCycle(stopFrames, nullptr);
 
-    std::vector<Win32CanFrame> queryFrames = {
+    std::vector<CanFrame> queryFrames = {
         makeQueryFrame(ID_BASE),
         makeQueryFrame(ID_MOTOR2),
         makeQueryFrame(ID_MOTOR3)
     };
-    std::vector<Win32CanFrame> replies;
+    std::vector<CanFrame> replies;
     m_bus.blockingCycle(queryFrames, &replies);
     parseRepliesAndUpdateState(replies);
 
@@ -103,12 +103,12 @@ bool cMoteusArmDevice::close()
     constexpr int MAX_ATTEMPTS = 10;
     for (int attempt = 0; attempt < MAX_ATTEMPTS; ++attempt)
     {
-        std::vector<Win32CanFrame> sendFrames;
+        std::vector<CanFrame> sendFrames;
         for (size_t i = 0; i < ids.size(); ++i)
         {
             if (!stopped[i])
             {
-                Win32CanFrame f = makeStopFrame(ids[i]);
+                CanFrame f = makeStopFrame(ids[i]);
                 f.reply_required = true; // Force blockingCycle() to wait for an ack
                 sendFrames.push_back(f);
             }
@@ -116,7 +116,7 @@ bool cMoteusArmDevice::close()
 
         if (sendFrames.empty()) break;
 
-        std::vector<Win32CanFrame> replies;
+        std::vector<CanFrame> replies;
         m_bus.blockingCycle(sendFrames, &replies);
 
         for (const auto& r : replies)
@@ -128,7 +128,7 @@ bool cMoteusArmDevice::close()
         }
 
         if (stopped[0] && stopped[1] && stopped[2]) break;
-        Sleep(5); // Brief pause before retrying any motor that missed the frame
+        platform::sleepMs(5); // Brief pause before retrying any motor that missed the frame
     }
 
     for (size_t i = 0; i < ids.size(); ++i)
@@ -153,7 +153,7 @@ bool cMoteusArmDevice::calibrate(bool a_forceCalibration)
 
 bool cMoteusArmDevice::getPosition(cVector3d& a_position)
 {
-    if(!m_deviceReady) return false;
+    if (!m_deviceReady) return false;
     a_position = m_lastPosition;
     a_position.x(-a_position.x());
     a_position.y(-a_position.y());
@@ -249,7 +249,7 @@ bool cMoteusArmDevice::setForceAndTorqueAndGripperForce(const cVector3d& a_force
     const double gapMs = std::chrono::duration<double, std::milli>(t0 - last).count();
     last = t0;
 
-    auto buildFrame = [&](uint8_t a_id, double a_tau, double a_maxTau) -> Win32CanFrame {
+    auto buildFrame = [&](uint8_t a_id, double a_tau, double a_maxTau) -> CanFrame {
         if (a_id < m_needsStopReset.size() && m_needsStopReset[a_id])
         {
             m_needsStopReset[a_id] = false;
@@ -258,13 +258,13 @@ bool cMoteusArmDevice::setForceAndTorqueAndGripperForce(const cVector3d& a_force
         return makeTorqueFrame(a_id, a_tau, a_maxTau);
     };
 
-    std::vector<Win32CanFrame> sendFrames = {
+    std::vector<CanFrame> sendFrames = {
         buildFrame(ID_MOTOR3, motorTorques[2], MAX_ARM_TORQUE_NM),
         buildFrame(ID_MOTOR2, motorTorques[1], MAX_ARM_TORQUE_NM),
         buildFrame(ID_BASE,   motorTorques[0], MAX_BASE_TORQUE_NM)
     };
 
-    std::vector<Win32CanFrame> replies;
+    std::vector<CanFrame> replies;
     m_bus.blockingCycle(sendFrames, &replies);
     parseRepliesAndUpdateState(replies);
 
@@ -290,9 +290,9 @@ bool cMoteusArmDevice::setForceAndTorqueAndGripperForce(const cVector3d& a_force
     return true;
 }
 
-Win32CanFrame cMoteusArmDevice::makeStopFrame(uint8_t a_id) const
+CanFrame cMoteusArmDevice::makeStopFrame(uint8_t a_id) const
 {
-    Win32CanFrame f;
+    CanFrame f;
     f.destination = a_id;
     f.reply_required = false;
     moteus::WriteCanData writer(f.data, &f.size);
@@ -300,9 +300,9 @@ Win32CanFrame cMoteusArmDevice::makeStopFrame(uint8_t a_id) const
     return f;
 }
 
-Win32CanFrame cMoteusArmDevice::makeQueryFrame(uint8_t a_id) const
+CanFrame cMoteusArmDevice::makeQueryFrame(uint8_t a_id) const
 {
-    Win32CanFrame f;
+    CanFrame f;
     f.destination = a_id;
     f.reply_required = true;
     moteus::WriteCanData writer(f.data, &f.size);
@@ -310,9 +310,9 @@ Win32CanFrame cMoteusArmDevice::makeQueryFrame(uint8_t a_id) const
     return f;
 }
 
-Win32CanFrame cMoteusArmDevice::makeTorqueFrame(uint8_t a_id, double a_torqueNm, double a_maxTorqueNm) const
+CanFrame cMoteusArmDevice::makeTorqueFrame(uint8_t a_id, double a_torqueNm, double a_maxTorqueNm) const
 {
-    Win32CanFrame f;
+    CanFrame f;
     f.destination = a_id;
     f.reply_required = true;
 
@@ -406,7 +406,7 @@ std::array<double, 3> cMoteusArmDevice::computeMotorTorques(
     };
 }
 
-void cMoteusArmDevice::parseRepliesAndUpdateState(const std::vector<Win32CanFrame>& a_replies)
+void cMoteusArmDevice::parseRepliesAndUpdateState(const std::vector<CanFrame>& a_replies)
 {
     for (const auto& frame : a_replies)
     {

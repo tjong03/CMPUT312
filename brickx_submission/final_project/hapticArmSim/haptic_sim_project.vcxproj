@@ -19,11 +19,21 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="ArduinoHaptic.cpp" />
     <ClCompile Include="cMoteusArmDevice.cpp" />
+    <ClCompile Include="Fdcanusb.cpp" />
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="Platform.cpp" />
+    <ClCompile Include="SerialPortPosix.cpp" />
+    <ClCompile Include="SerialPortWin32.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="ArduinoHaptic.h" />
+    <ClInclude Include="CanFrame.h" />
     <ClInclude Include="cMoteusArmDevice.h" />
+    <ClInclude Include="Fdcanusb.h" />
+    <ClInclude Include="Platform.h" />
+    <ClInclude Include="SerialPort.h" />
     <ClInclude Include="Win32Fdcanusb.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
