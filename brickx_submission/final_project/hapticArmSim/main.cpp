@@ -103,6 +103,9 @@ const double INITIAL_HAPTIC_STIFFNESS = 50.0;
 // Set to false to test with the keyboard controls instead.
 const bool USE_NATIVE_HAPTIC_DEVICE = true;
 
+// tetures:
+const char* BACK_WALL_IMG = "bee.jpg";
+
 //------------------------------------------------------------------------------
 // SCENE OBJECTS
 //------------------------------------------------------------------------------
@@ -483,7 +486,15 @@ void createSceneObjects(double a_toolRadius)
         cIdentity3d()
     );
 
-    backWall->m_material->setBlueCornflower();
+    backWall->m_material->setWhite();
+    cTexture2dPtr wallTex = cTexture2d::create();
+    if (wallTex->loadFromFile(BACK_WALL_IMG)) {
+        backWall->setTexture(wallTex);
+        backWall->setUseTexture(true);
+    }
+    else {
+        backWall->m_material->setBlueCornflower();
+    }
     backWall->m_material->setStiffness(INITIAL_HAPTIC_STIFFNESS);
     backWall->createAABBCollisionDetector(a_toolRadius);
     backWall->setUseDisplayList(true);

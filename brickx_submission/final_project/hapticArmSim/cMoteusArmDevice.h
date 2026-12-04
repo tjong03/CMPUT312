@@ -80,6 +80,14 @@ private:
     static constexpr double MAX_RENDER_FORCE_N = 2.5;
     static constexpr double MAX_FORCE_STEP_N = 2.5;
 
+
+    // Motor encoder limits in revolutions (directly from tview)
+    static constexpr double MOTOR_MIN_REV[3] = { -0.65, -0.10, -0.12 };
+    static constexpr double MOTOR_MAX_REV[3] = { 0.25,  0.58, 0.55 };
+
+    // Virtual joint-limit wall gains (start low, then tune up)
+    static constexpr double LIMIT_KP_NM_PER_REV = 10.0;  // Restoring spring (N*m per rev)
+    static constexpr double LIMIT_KD_NMS_PER_REV = 0.05; // Damping to prevent bounce
     // Gravity compensation parameters 
     // Example starting values for ~50g links and ~100g end-effector:
     static constexpr double GRAV_K_LOW = 0.08;  // [N*m]  ~ 0.5 * 9.81 * L1 * (m1 + m2)

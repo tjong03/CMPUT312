@@ -95,18 +95,54 @@ bool cMoteusArmDevice::open()
 
 bool cMoteusArmDevice::close()
 {
-    if (!m_deviceReady) return true;
+    if (!m_bus.isOpen()) return true;
 
-    std::vector<Win32CanFrame> stopFrames = {
-        makeStopFrame(ID_BASE),
-        makeStopFrame(ID_MOTOR2),
-        makeStopFrame(ID_MOTOR3)
-    };
-    m_bus.blockingCycle(stopFrames, nullptr);
-    m_bus.close();
+    const std::array<uint8_t, 3> ids = { ID_BASE, ID_MOTOR2, ID_MOTOR3 };
+    std::array<bool, 3> stopped = { false, false, false };
+
+    constexpr int MAX_ATTEMPTS = 10;
+    for (int attempt = 0; attempt < MAX_ATTEMPTS; ++attempt)
+    {
+        std::vector<Win32CanFrame> sendFrames;
+        for (size_t i = 0; i < ids.size(); ++i)
+        {
+            if (!stopped[i])
+            {
+                Win32CanFrame f = makeStopFrame(ids[i]);
+                f.reply_required = true; // Force blockingCycle() to wait for an ack
+                sendFrames.push_back(f);
+            }
+        }
+
+        if (sendFrames.empty()) break;
+
+        std::vector<Win32CanFrame> replies;
+        m_bus.blockingCycle(sendFrames, &replies);
+
+        for (const auto& r : replies)
+        {
+            for (size_t i = 0; i < ids.size(); ++i)
+            {
+                if (r.source == ids[i]) stopped[i] = true;
+            }
+        }
+
+        if (stopped[0] && stopped[1] && stopped[2]) break;
+        Sleep(5); // Brief pause before retrying any motor that missed the frame
+    }
+
+    for (size_t i = 0; i < ids.size(); ++i)
+    {
+        if (!stopped[i])
+        {
+            std::cerr << "[moteus] WARNING: motor " << static_cast<int>(ids[i])
+                << " did not acknowledge STOP on exit!\n";
+        }
+    }
 
     m_deviceReady = false;
-    return true;
+    m_bus.close();
+    return stopped[0] && stopped[1] && stopped[2];
 }
 
 bool cMoteusArmDevice::calibrate(bool a_forceCalibration)
@@ -117,8 +153,10 @@ bool cMoteusArmDevice::calibrate(bool a_forceCalibration)
 
 bool cMoteusArmDevice::getPosition(cVector3d& a_position)
 {
-    if (!m_deviceReady) return false;
+    if(!m_deviceReady) return false;
     a_position = m_lastPosition;
+    a_position.x(-a_position.x());
+    a_position.y(-a_position.y());
     estimateLinearVelocity(a_position);
     return true;
 }
@@ -142,12 +180,12 @@ bool cMoteusArmDevice::setForceAndTorqueAndGripperForce(const cVector3d& a_force
     (void)a_torque;
     (void)a_gripperForce;
 
-    // limit force magnitude to what the device can actually render
+    // Limit force magnitude to what the device can actually render
     cVector3d F = a_force;
     const double fmag = F.length();
     if (fmag > MAX_RENDER_FORCE_N) F *= MAX_RENDER_FORCE_N / fmag;
 
-    // slew-rate limit so the force can't step 0 <-> max in one cycle
+    // Slew-rate limit so the force can't step 0 <-> max in one cycle
     const cVector3d dF = F - m_prevForce;
     const double dFmag = dF.length();
     if (dFmag > MAX_FORCE_STEP_N) F = m_prevForce + dF * (MAX_FORCE_STEP_N / dFmag);
@@ -155,20 +193,52 @@ bool cMoteusArmDevice::setForceAndTorqueAndGripperForce(const cVector3d& a_force
     const bool stale = m_missStreak[ID_BASE] > 3 || m_missStreak[ID_MOTOR2] > 3 || m_missStreak[ID_MOTOR3] > 3;
     if (stale) F = cVector3d(0.0, 0.0, 0.0); // no haptic force from stale angles
 
-    std::array<double, 3> motorTorques = { 0, 0, 0 };
+    std::array<double, 3> motorTorques = { 0.0, 0.0, 0.0 };
     if (!m_dryRun)
     {
-        const auto h = computeMotorTorques(m_jointAnglesRad, F);
+        // Map CHAI3D force back into the arm's physical frame (180 deg Z rotation)
+        cVector3d F_arm = F;
+        F_arm.x(-F_arm.x());
+        F_arm.y(-F_arm.y());
+
+        const auto h = computeMotorTorques(m_jointAnglesRad, F_arm);
         const auto g = computeGravityAndDampingTorques(m_jointAnglesRad, m_jointVelRadPerSec);
         const double maxT[3] = { MAX_BASE_TORQUE_NM, MAX_ARM_TORQUE_NM, MAX_ARM_TORQUE_NM };
 
-        // scale haptic torques uniformly so gravity + haptic fits in every motor
+        // Scale haptic torques uniformly so gravity + haptic fits in every motor
         double s = 1.0;
-        for (int i = 0; i < 3; ++i) {
-            const double room = std::max(0.0, (h[i] > 0 ? maxT[i] - g[i] : maxT[i] + g[i]));
+        for (int i = 0; i < 3; ++i)
+        {
+            const double room = std::max(0.0, (h[i] > 0.0 ? maxT[i] - g[i] : maxT[i] + g[i]));
             if (std::abs(h[i]) > room) s = std::min(s, room / std::abs(h[i]));
         }
-        for (int i = 0; i < 3; ++i) motorTorques[i] = g[i] + s * h[i];
+        for (int i = 0; i < 3; ++i)
+        {
+            motorTorques[i] = g[i] + s * h[i];
+        }
+
+        // Software joint-limit virtual walls in raw motor encoder revolutions (matching tview)
+        for (int i = 0; i < 3; ++i)
+        {
+            const double posRev = (m_jointAnglesRad[i] - ZERO_OFFSETS_RAD[i]) * GEAR_RATIOS[i] * DIRECTIONS[i] / TWO_PI;
+            const double velRev = m_jointVelRadPerSec[i] * GEAR_RATIOS[i] * DIRECTIONS[i] / TWO_PI;
+
+            if (posRev > MOTOR_MAX_REV[i])
+            {
+                const double penetration = posRev - MOTOR_MAX_REV[i];
+                if (motorTorques[i] > 0.0) motorTorques[i] = 0.0;
+                motorTorques[i] += -(LIMIT_KP_NM_PER_REV * penetration) - (LIMIT_KD_NMS_PER_REV * velRev);
+            }
+            else if (posRev < MOTOR_MIN_REV[i])
+            {
+                const double penetration = posRev - MOTOR_MIN_REV[i];
+                if (motorTorques[i] < 0.0) motorTorques[i] = 0.0;
+                motorTorques[i] += -(LIMIT_KP_NM_PER_REV * penetration) - (LIMIT_KD_NMS_PER_REV * velRev);
+            }
+
+            // Final safety clamp
+            motorTorques[i] = clampVal(motorTorques[i], -maxT[i], maxT[i]);
+        }
     }
 
     if (!m_deviceReady) return false;
