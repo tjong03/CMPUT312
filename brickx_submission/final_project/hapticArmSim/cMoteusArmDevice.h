@@ -11,7 +11,7 @@
 #endif
 #endif
 
-#include "mjbots/moteus/moteus_protocol.h"
+#include "mjbots/moteus/lib/cpp/mjbots/moteus/moteus_protocol.h"
 #include "Win32Fdcanusb.h"
 
 #include <array>
@@ -47,11 +47,12 @@ private:
     // Joint ordering: [0] = Motor 1 (Base), [1] = Motor 2, [2] = Motor 3
     static constexpr std::array<double, 3> GEAR_RATIOS = { 1.0, 1.0, 1.0 };
 
-    // Motors 2 & 3 are mounted back-to-back, so their positive shaft directions are opposite
-    static constexpr std::array<double, 3> DIRECTIONS = { 1.0, 1.0, -1.0 };
+    // Base direction inverted (-1.0); motors 2 & 3 mounted back-to-back (1.0, -1.0)
+    static constexpr std::array<double, 3> DIRECTIONS = { -1.0, 1.0, -1.0 };
 
     // Indexed by CAN ID (1, 2, 3); index 0 is unused.
     std::array<bool, 4> m_needsStopReset = { false, false, false, false };
+    std::array<long, 4> m_missStreak = { 0, 0, 0, 0 };
 
     std::array<double, 3> m_jointVelRadPerSec = { 0.0, 0.0, 0.0 };
 
@@ -78,7 +79,6 @@ private:
 
     static constexpr double MAX_RENDER_FORCE_N = 2.5;
     static constexpr double MAX_FORCE_STEP_N = 2.5;
-
 
     // Gravity compensation parameters 
     // Example starting values for ~50g links and ~100g end-effector:

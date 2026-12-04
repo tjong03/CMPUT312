@@ -4,15 +4,16 @@
 #define NOMINMAX
 #include <windows.h>
 
+#include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <iostream>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
-#include <chrono>
-#include <algorithm>
 
 struct Win32CanFrame
 {
@@ -96,7 +97,7 @@ public:
         std::vector<Win32CanFrame>* a_replies)
     {
         if (m_handle == INVALID_HANDLE_VALUE) return;
-        
+
         // resync
         m_rxPending.clear();
         PurgeComm(m_handle, PURGE_RXCLEAR);
@@ -137,10 +138,14 @@ public:
         }
         if (off < txBuffer.size()) std::cerr << "[fdcanusb] short write " << off << "/" << txBuffer.size() << "\n";
 
+        const auto tSent = std::chrono::steady_clock::now();
+        std::string trace;
+
         // 3. Read back "OK" + "rcv <id> <hex> ..." lines
         if (a_replies) a_replies->clear();
         size_t rcvCount = 0;
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(10);
+        constexpr int REPLY_DEADLINE_MS = 3;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(REPLY_DEADLINE_MS);
 
         while (rcvCount < expectedReplies && std::chrono::steady_clock::now() < deadline)
         {
@@ -150,17 +155,28 @@ public:
             if (line.rfind("rcv ", 0) == 0)
             {
                 ++rcvCount;
-                if (a_replies)
+                Win32CanFrame rx;
+                if (parseRcvLine(line, rx))
                 {
-                    Win32CanFrame rx;
-                    if (parseRcvLine(line, rx)) a_replies->push_back(rx);
+                    if (a_replies) a_replies->push_back(rx);
+                    const double ms = std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - tSent).count();
+                    trace += " id" + std::to_string(rx.source) + "@" + std::to_string(ms).substr(0, 4) + "ms";
                 }
             }
             else if (line.rfind("ERR", 0) == 0)
             {
                 std::cerr << "[fdcanusb] " << line << "\n";
             }
-            // "OK" lines are simply ignored
+            else if (line != "OK")
+            {
+                std::cerr << "[fdcanusb] unexpected: " << line << "\n";
+            }
+        }
+
+        if (rcvCount < expectedReplies)
+        {
+            std::cerr << "[fdcanusb] got" << trace << " of " << expectedReplies << "\n";
         }
     }
 

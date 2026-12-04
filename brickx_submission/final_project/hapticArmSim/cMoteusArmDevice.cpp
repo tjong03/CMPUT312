@@ -1,10 +1,10 @@
 #include "cMoteusArmDevice.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <limits>
-#include <chrono>
 
 using namespace chai3d;
 using namespace mjbots;
@@ -49,12 +49,10 @@ cMoteusArmDevice::cMoteusArmDevice(unsigned int a_deviceNumber, const std::strin
     m_queryFormat.mode = moteus::kInt8;
     m_queryFormat.position = moteus::kFloat;
     m_queryFormat.velocity = moteus::kFloat;
-    m_queryFormat.torque = moteus::kIgnore;
+    m_queryFormat.torque = moteus::kFloat;
     m_queryFormat.voltage = moteus::kIgnore;
     m_queryFormat.temperature = moteus::kIgnore;
     m_queryFormat.fault = moteus::kInt8;
-
-    m_queryFormat.torque = moteus::kFloat;
 
     m_deviceAvailable = true;
 }
@@ -141,6 +139,9 @@ bool cMoteusArmDevice::getUserSwitches(unsigned int& a_userSwitches)
 bool cMoteusArmDevice::setForceAndTorqueAndGripperForce(const cVector3d& a_force,
     const cVector3d& a_torque, double a_gripperForce)
 {
+    (void)a_torque;
+    (void)a_gripperForce;
+
     // limit force magnitude to what the device can actually render
     cVector3d F = a_force;
     const double fmag = F.length();
@@ -149,17 +150,19 @@ bool cMoteusArmDevice::setForceAndTorqueAndGripperForce(const cVector3d& a_force
     // slew-rate limit so the force can't step 0 <-> max in one cycle
     const cVector3d dF = F - m_prevForce;
     const double dFmag = dF.length();
-    if (dFmag > MAX_FORCE_STEP_N) F = m_prevForce + dF * (MAX_FORCE_STEP_N / dFmag); // e.g. 0.1 N/cycle
+    if (dFmag > MAX_FORCE_STEP_N) F = m_prevForce + dF * (MAX_FORCE_STEP_N / dFmag);
 
+    const bool stale = m_missStreak[ID_BASE] > 3 || m_missStreak[ID_MOTOR2] > 3 || m_missStreak[ID_MOTOR3] > 3;
+    if (stale) F = cVector3d(0.0, 0.0, 0.0); // no haptic force from stale angles
 
-    std::array<double, 3> motorTorques = { 0,0,0 };
+    std::array<double, 3> motorTorques = { 0, 0, 0 };
     if (!m_dryRun)
     {
         const auto h = computeMotorTorques(m_jointAnglesRad, F);
         const auto g = computeGravityAndDampingTorques(m_jointAnglesRad, m_jointVelRadPerSec);
         const double maxT[3] = { MAX_BASE_TORQUE_NM, MAX_ARM_TORQUE_NM, MAX_ARM_TORQUE_NM };
 
-        // 3) scale haptic torques uniformly so gravity + haptic fits in every motor
+        // scale haptic torques uniformly so gravity + haptic fits in every motor
         double s = 1.0;
         for (int i = 0; i < 3; ++i) {
             const double room = std::max(0.0, (h[i] > 0 ? maxT[i] - g[i] : maxT[i] + g[i]));
@@ -183,7 +186,7 @@ bool cMoteusArmDevice::setForceAndTorqueAndGripperForce(const cVector3d& a_force
             return makeStopFrame(a_id);
         }
         return makeTorqueFrame(a_id, a_tau, a_maxTau);
-        };
+    };
 
     std::vector<Win32CanFrame> sendFrames = {
         buildFrame(ID_MOTOR3, motorTorques[2], MAX_ARM_TORQUE_NM),
@@ -206,9 +209,10 @@ bool cMoteusArmDevice::setForceAndTorqueAndGripperForce(const cVector3d& a_force
         if (!f.reply_required) continue;
         bool got = false;
         for (const auto& r : replies) if (r.source == f.destination) got = true;
-        if (!got) ++miss[f.destination];
+        if (got) m_missStreak[f.destination] = 0;
+        else { ++miss[f.destination]; ++m_missStreak[f.destination]; }
     }
-    if (cycles % 2000 == 0)
+    if (cycles % 300 == 0)
         std::cerr << "[miss] m1=" << miss[1] << " m2=" << miss[2] << " m3=" << miss[3]
         << " of " << cycles << "\n";
 
@@ -342,9 +346,10 @@ void cMoteusArmDevice::parseRepliesAndUpdateState(const std::vector<Win32CanFram
 
         // REMOVE LATER
         static int mDbg = 0;
-        if (++mDbg % 400 == 0 && (frame.source == ID_MOTOR2 || frame.source == ID_MOTOR3)) {
+        if (++mDbg % 400 == 0) {
             std::cout << "ID=" << (int)frame.source
                 << " mode=" << (int)result.mode
+                << " fault=" << (int)result.fault
                 << " meas_tau=" << result.torque << "\n";
         }
 
@@ -373,8 +378,6 @@ void cMoteusArmDevice::parseRepliesAndUpdateState(const std::vector<Win32CanFram
             m_jointVelRadPerSec[2] = revSec * TWO_PI / (GEAR_RATIOS[2] * DIRECTIONS[2]);
         }
     }
-
-
 
     m_lastPosition = computeForwardKinematics(m_jointAnglesRad);
 }
@@ -415,8 +418,6 @@ std::array<double, 3> cMoteusArmDevice::computeGravityAndDampingTorques(
         tau3 * DIRECTIONS[2] / GEAR_RATIOS[2]
     };
 }
-
-
 
 double cMoteusArmDevice::clampVal(double a_val, double a_low, double a_high)
 {

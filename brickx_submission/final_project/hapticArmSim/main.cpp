@@ -634,8 +634,8 @@ void createSceneObjects(double a_toolRadius)
     };
 
     const double boxMasses[2] = {
-        0.1,  // Small box
-        0.5   // Large box
+        2.0,  // Small box
+        5.0   // Large box
     };
 
     const double restitution = 0.42;
