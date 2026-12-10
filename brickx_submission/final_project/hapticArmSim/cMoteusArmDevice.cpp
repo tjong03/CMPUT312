@@ -180,6 +180,8 @@ bool cMoteusArmDevice::setForceAndTorqueAndGripperForce(const cVector3d& a_force
     (void)a_torque;
     (void)a_gripperForce;
 
+    if (!m_deviceReady) return false;
+
     // Limit force magnitude to what the device can actually render
     cVector3d F = a_force;
     const double fmag = F.length();
@@ -241,13 +243,10 @@ bool cMoteusArmDevice::setForceAndTorqueAndGripperForce(const cVector3d& a_force
         }
     }
 
-    if (!m_deviceReady) return false;
-
     using clk = std::chrono::steady_clock;
-    static auto last = clk::now();
     const auto t0 = clk::now();
-    const double gapMs = std::chrono::duration<double, std::milli>(t0 - last).count();
-    last = t0;
+    const double gapMs = std::chrono::duration<double, std::milli>(t0 - m_lastCycleTime).count();
+    m_lastCycleTime = t0;
 
     auto buildFrame = [&](uint8_t a_id, double a_tau, double a_maxTau) -> CanFrame {
         if (a_id < m_needsStopReset.size() && m_needsStopReset[a_id])
@@ -272,19 +271,18 @@ bool cMoteusArmDevice::setForceAndTorqueAndGripperForce(const cVector3d& a_force
     if (gapMs > 20.0 || busMs > 10.0 || replies.size() < 2)
         std::cerr << "[slow] gap=" << gapMs << " bus=" << busMs << " replies=" << replies.size() << "\n";
 
-    static long cycles = 0, miss[4] = { 0, 0, 0, 0 };
-    ++cycles;
+    ++m_cycleCount;
     for (const auto& f : sendFrames)
     {
         if (!f.reply_required) continue;
         bool got = false;
         for (const auto& r : replies) if (r.source == f.destination) got = true;
         if (got) m_missStreak[f.destination] = 0;
-        else { ++miss[f.destination]; ++m_missStreak[f.destination]; }
+        else { ++m_missCount[f.destination]; ++m_missStreak[f.destination]; }
     }
-    if (cycles % 300 == 0)
-        std::cerr << "[miss] m1=" << miss[1] << " m2=" << miss[2] << " m3=" << miss[3]
-        << " of " << cycles << "\n";
+    if (m_cycleCount % 300 == 0)
+        std::cerr << "[miss] m1=" << m_missCount[1] << " m2=" << m_missCount[2] << " m3=" << m_missCount[3]
+            << " of " << m_cycleCount << "\n";
 
     m_prevForce = F;
     return true;
@@ -413,15 +411,6 @@ void cMoteusArmDevice::parseRepliesAndUpdateState(const std::vector<CanFrame>& a
         const auto result = moteus::Query::Parse(frame.data, frame.size);
         const double rev = result.position;
         const double revSec = result.velocity;
-
-        // REMOVE LATER
-        static int mDbg = 0;
-        if (++mDbg % 400 == 0) {
-            std::cout << "ID=" << (int)frame.source
-                << " mode=" << (int)result.mode
-                << " fault=" << (int)result.fault
-                << " meas_tau=" << result.torque << "\n";
-        }
 
         if (frame.source >= 1 && frame.source < m_needsStopReset.size()) {
             if (result.mode == moteus::Mode::kPositionTimeout ||

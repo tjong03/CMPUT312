@@ -110,16 +110,16 @@ const double INITIAL_HAPTIC_STIFFNESS = 50.0;
 // Set to false to test with the keyboard controls instead.
 const bool USE_NATIVE_HAPTIC_DEVICE = true;
 
-// tetures:
+// Back-wall texture, loaded relative to the working directory.
 const char* BACK_WALL_IMG = "bee.jpg";
 
 // ---- Workspace-switching additions ----
 const int NUM_WORKSPACES = 6;                 // 0 = original scene, 1..5 = test spaces
 
-// Reach of the cursor in world units, and the arm's physical reach (cMoteusArmDevice::m_workspaceRadius).
-// world / physical = 3, so 1 cm in the scene is ~3.3 mm of real arm travel.
+// Reach of the cursor in world units. The arm's physical reach is 0.20 m
+// (cMoteusArmDevice m_workspaceRadius), so world / physical = 3:
+// 1 cm in the scene is ~3.3 mm of real arm travel.
 const double WORKSPACE_RADIUS = 0.60;
-const double DEVICE_RADIUS = 0.20;
 
 // Usable floor area between the walls.
 const double SURF_Z = TABLE_TOP_Z + 0.001;               // top of every floor plane
@@ -144,7 +144,6 @@ cCamera* camera = nullptr;
 cViewport* viewport = nullptr;
 cSpotLight* light = nullptr;
 
-cHapticDeviceHandler* handler = nullptr;
 cGenericHapticDevicePtr hapticDevice;
 cToolCursor* tool = nullptr;
 
@@ -167,8 +166,8 @@ int framebufferW = 0;
 int framebufferH = 0;
 int swapInterval = 1;
 
-bool simulationRunning = false;
-bool simulationFinished = true;
+std::atomic<bool> simulationRunning(false);
+std::atomic<bool> simulationFinished(true);
 
 cFrequencyCounter freqCounterGraphics;
 cFrequencyCounter freqCounterHaptics;
@@ -355,7 +354,7 @@ void renderGraphics(void);
 void renderHaptics(void);
 void close(void);
 
-void createSceneObjects(double a_toolRadius);
+void createSceneObjects();
 void updatePhysics(double a_dt,
     const cVector3d& a_cursorPosition,
     const cVector3d& a_cursorVelocity,
@@ -1564,10 +1563,8 @@ static void resetCurrentWorkspace()
 // SCENE CREATION
 //------------------------------------------------------------------------------
 
-void createSceneObjects(double a_toolRadius)
+void createSceneObjects()
 {
-    (void)a_toolRadius;   // TOOL_RADIUS is used for every collision detector
-
     buildSharedScene();
     buildWorkspace0();
     buildWorkspace1();
@@ -1724,9 +1721,9 @@ int main(int argc, char* argv[])
     //-------------------------------------------------------------------------
 
     auto moteusArm = std::make_shared<cMoteusArmDevice>(0, ARM_PORT);
-    // Start with dry-run enabled (0 Nm torque) to verify FK
-    moteusArm->setDryRunMode(false);
-    hapticDevice = moteusArm;
+    moteusArm->setDryRunMode(false);   // true = sense only: forward kinematics work, motors get 0 N*m
+    if (moteusArm->open())
+        hapticDevice = moteusArm;      // otherwise fall back to the keyboard cursor below
 
     if (hapticDevice && USE_NATIVE_HAPTIC_DEVICE)
     {
@@ -1761,7 +1758,7 @@ int main(int argc, char* argv[])
     // TABLE, WALLS, AND ALL WORKSPACES
     //-------------------------------------------------------------------------
 
-    createSceneObjects(TOOL_RADIUS);
+    createSceneObjects();
 
     //-------------------------------------------------------------------------
     // ARDUINO (vibration) - opened exactly once
@@ -2704,9 +2701,6 @@ void close(void)
 
     delete world;
     world = nullptr;
-
-    delete handler;
-    handler = nullptr;
 }
 
 //------------------------------------------------------------------------------
@@ -2806,13 +2800,86 @@ static string workspaceInfo(int ws)
     return s;
 }
 
+//------------------------------------------------------------------------------
+// VIBRATION OUTPUT (Arduino + DRV2605)
+//------------------------------------------------------------------------------
+
+// Called once per graphics frame. Sends a tap on touch, a pulsed texture while
+// sliding, or a stop, at most every 20 ms (the Arduino watchdog stops the motor
+// after 250 ms of silence).
+static void streamVibration()
+{
+    using clk = std::chrono::steady_clock;
+    static auto lastSlideTime = clk::time_point{};      // "long ago"
+    static auto lastStream = clk::now();
+    static auto clickUntil = clk::time_point{};
+    static auto textureHoldUntil = clk::time_point{};
+    static double heldFreq = 0.0, heldAmp = 0.0;
+
+    // ---- Texture (sliding) settings ----
+    const double VIB_GAIN = 1.2;         // constant scale factor on texture strength
+    const double MIN_LEVEL = 40.0;       // floor so weak surfaces still spin the motor
+    const double MIN_PULSE_HZ = 8.0;     // slowest pulse rate sent
+    const double MAX_PULSE_HZ = 80.0;    // motors can't follow much faster
+
+    // ---- Tap (touch) settings: identical on every surface ----
+    const uint8_t CLICK_LEVEL = 100;     // tap strength, 1..127
+    const int CLICK_MS = 80;             // tap length in milliseconds
+    const uint8_t CLICK_HZ = 0;          // 0 = constant buzz; e.g. 30 = pulsed tap
+    const int TEXTURE_DELAY_MS = 300;    // wait after a tap before texture can start
+
+    const auto now = clk::now();
+
+    // Touch detected: start the tap and hold the texture off for a moment
+    if (wallHitPending.exchange(false))
+    {
+        clickUntil = now + std::chrono::milliseconds(CLICK_MS);
+        textureHoldUntil = now + std::chrono::milliseconds(CLICK_MS + TEXTURE_DELAY_MS);
+        lastSlideTime = clk::time_point{};   // cancel any lingering texture buzz
+    }
+
+    const bool sliding = now >= textureHoldUntil &&
+        currentSurfaceIndex.load() >= 0 &&
+        currentTextureAmplitude.load() > 0.0;
+    if (sliding)
+    {
+        lastSlideTime = now;
+        heldFreq = currentTextureFrequencyHz.load();
+        heldAmp = currentTextureAmplitude.load();
+    }
+
+    const bool clicking = now < clickUntil;
+    // stay on for 100 ms after the last "sliding" reading to ride out noise
+    const bool buzzOn = (now - lastSlideTime) < std::chrono::milliseconds(100);
+
+    // stream every 20 ms (including 0 when stopped)
+    if (now - lastStream >= std::chrono::milliseconds(20))
+    {
+        if (clicking)
+        {
+            arduino.sendTexture(CLICK_LEVEL, CLICK_HZ);
+        }
+        else if (buzzOn)
+        {
+            const uint8_t level = static_cast<uint8_t>(
+                clampValue(heldAmp * 127.0 * VIB_GAIN, MIN_LEVEL, 127.0));   // strength 1..127
+            const uint8_t hz = static_cast<uint8_t>(
+                clampValue(heldFreq, MIN_PULSE_HZ, MAX_PULSE_HZ));            // pulses per second
+            arduino.sendTexture(level, hz);
+        }
+        else
+        {
+            arduino.stop();
+        }
+        lastStream = now;
+    }
+}
+
 void renderGraphics(void)
 {
     if (viewport == nullptr || world == nullptr) return;
 
     const int displayW = viewport->getDisplayWidth();
-    const int displayH = viewport->getDisplayHeight();
-    (void)displayH;
 
     const int ws = activeWorkspace.load();
 
@@ -2872,77 +2939,7 @@ void renderGraphics(void)
 
     updateOverlays();
 
-    // --- stream vibration to Arduino ---
-    {
-        using clk = std::chrono::steady_clock;
-        static auto lastSlideTime = clk::time_point{};      // "long ago"
-        static auto lastStream = clk::now();
-        static auto clickUntil = clk::time_point{};
-        static auto textureHoldUntil = clk::time_point{};
-        static double heldFreq = 0.0, heldAmp = 0.0;
-
-        // ---- Texture (sliding) settings ----
-        const double VIB_GAIN = 1.2;         // constant scale factor on texture strength
-        const double MIN_LEVEL = 40.0;       // floor so weak surfaces still spin the motor
-        const double MIN_PULSE_HZ = 8.0;     // slowest pulse rate sent
-        const double MAX_PULSE_HZ = 80.0;    // motors can't follow much faster
-
-        // ---- Tap (touch) settings: identical on every surface ----
-        const uint8_t CLICK_LEVEL = 100;     // tap strength, 1..127
-        const int CLICK_MS = 80;             // tap length in milliseconds
-        const uint8_t CLICK_HZ = 0;          // 0 = constant buzz; e.g. 30 = pulsed tap
-        const int TEXTURE_DELAY_MS = 300;    // wait after a tap before texture can start
-
-        const auto now = clk::now();
-
-        // Touch detected: start the tap and hold the texture off for a moment
-        if (wallHitPending.exchange(false))
-        {
-            clickUntil = now + std::chrono::milliseconds(CLICK_MS);
-            textureHoldUntil = now + std::chrono::milliseconds(CLICK_MS + TEXTURE_DELAY_MS);
-            lastSlideTime = clk::time_point{};   // cancel any lingering texture buzz
-        }
-
-        const bool sliding = now >= textureHoldUntil &&
-            currentSurfaceIndex.load() >= 0 &&
-            currentTextureAmplitude.load() > 0.0;
-        if (sliding)
-        {
-            lastSlideTime = now;
-            heldFreq = currentTextureFrequencyHz.load();
-            heldAmp = currentTextureAmplitude.load();
-        }
-
-        const bool clicking = now < clickUntil;
-        // stay on for 100 ms after the last "sliding" reading to ride out noise
-        const bool buzzOn = (now - lastSlideTime) < std::chrono::milliseconds(100);
-
-        // stream every 20 ms (including 0 when stopped)
-        if (now - lastStream >= std::chrono::milliseconds(20))
-        {
-            if (clicking)
-            {
-                arduino.send(0xFF);
-                arduino.send(CLICK_LEVEL);
-                arduino.send(CLICK_HZ);
-            }
-            else if (buzzOn)
-            {
-                const uint8_t level =
-                    (uint8_t)clampValue(heldAmp * 127.0 * VIB_GAIN, MIN_LEVEL, 127.0);
-                const uint8_t hz =
-                    (uint8_t)clampValue(heldFreq, MIN_PULSE_HZ, MAX_PULSE_HZ);
-                arduino.send(0xFF);   // packet header
-                arduino.send(level);  // strength 1..127
-                arduino.send(hz);     // pulses per second
-            }
-            else
-            {
-                arduino.send(0);      // stop
-            }
-            lastStream = now;
-        }
-    }
+    streamVibration();
 
     viewport->renderView(framebufferW, framebufferH);
     glFinish();

@@ -11,11 +11,12 @@
 #endif
 #endif
 
-#include "mjbotsSrc/moteus/lib/cpp/mjbots/moteus/moteus_protocol.h"
+#include "mjbots/moteus/moteus_protocol.h"   // include dir: <moteus>/lib/cpp (see CMakeLists.txt)
 #include "CanFrame.h"
 #include "Fdcanusb.h"
 #include "Platform.h"
 #include <array>
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -110,6 +111,11 @@ private:
     std::array<double, 3> m_jointAnglesRad = ZERO_OFFSETS_RAD;
     chai3d::cVector3d m_lastPosition = chai3d::cVector3d(0.0, 0.0, 0.0);
     bool m_dryRun = false;
+
+    // Bus diagnostics, reported on stderr when a cycle is slow or replies are missing.
+    std::chrono::steady_clock::time_point m_lastCycleTime = std::chrono::steady_clock::now();
+    long m_cycleCount = 0;
+    std::array<long, 4> m_missCount = { 0, 0, 0, 0 };   // indexed by CAN ID
 
     CanFrame makeStopFrame(uint8_t a_id) const;
     CanFrame makeQueryFrame(uint8_t a_id) const;

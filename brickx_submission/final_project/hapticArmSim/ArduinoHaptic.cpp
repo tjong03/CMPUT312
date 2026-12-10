@@ -23,7 +23,7 @@ void ArduinoHaptic::close()
 {
     if (m_port.isOpen())
     {
-        send(0); // stop vibration
+        stop();
         m_port.close();
     }
 }
@@ -32,4 +32,11 @@ void ArduinoHaptic::send(uint8_t a_effect)
 {
     if (!m_port.isOpen()) return;
     m_port.write(&a_effect, 1);
+}
+
+void ArduinoHaptic::sendTexture(uint8_t a_level, uint8_t a_hz)
+{
+    if (!m_port.isOpen()) return;
+    const uint8_t packet[3] = { PACKET_HEADER, a_level, a_hz };
+    m_port.write(packet, sizeof(packet));
 }

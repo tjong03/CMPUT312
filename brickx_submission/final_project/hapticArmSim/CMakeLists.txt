@@ -144,7 +144,7 @@ if(NOT _chai3d_found)
   endif()
 endif()
 
-target_link_libraries(chai3d_dep INTERFACE OpenGL::GL GLU)
+target_link_libraries(chai3d_dep INTERFACE OpenGL::GL OpenGL::GLU)
 
 # ------------------------------------------------------------------------------
 # 4) GLFW
@@ -182,7 +182,7 @@ endif()
 # 5) CHAI3D haptic device wrapping the three moteus motors
 # ------------------------------------------------------------------------------
 add_library(moteus_arm_device STATIC cMoteusArmDevice.cpp)
-target_include_directories(moteus_arm_device PUBLIC src "${MOTEUS_CPP_DIR}")
+target_include_directories(moteus_arm_device PUBLIC "${MOTEUS_CPP_DIR}")
 target_link_libraries(moteus_arm_device PUBLIC haptics_io chai3d_dep)
 
 # ------------------------------------------------------------------------------
